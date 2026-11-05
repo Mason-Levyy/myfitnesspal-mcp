@@ -4,7 +4,13 @@ from datetime import date
 from lxml import html as lh
 
 from .diary_tables import parse_number
-from .mfp_web import api_headers, api_url, get_document, require_status, site_url
+from .mfp_web import (
+    api_url,
+    get_document,
+    json_headers,
+    require_status,
+    site_url,
+)
 
 
 def set_weight(client, day: date, value: float) -> dict:
@@ -13,9 +19,7 @@ def set_weight(client, day: date, value: float) -> dict:
     resp = client.session.post(
         api_url(client, "measurements"),
         json={"items": [{"type": "Weight", "value": value, "date": day.isoformat()}]},
-        headers=api_headers(
-            client, {"Accept": "application/json", "Content-Type": "application/json"}
-        ),
+        headers=json_headers(client),
     )
     require_status(resp, "/v2/measurements", (200, 201))
     item = resp.json()["items"][0]

@@ -23,6 +23,10 @@ All notable changes to this project are documented here. The format follows
   example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
   serving when the quantity is not 1, so a model can see what is about to be
   logged. A draft that needs a choice includes a `next_step` hint.
+- `fitness_list_custom` lists your custom foods, saved meals and recipes
+  with their ids, servings and nutrition, and `fitness_log_custom` logs one
+  by name (a saved meal logs as its ingredients). None of these show up in
+  food search.
 
 ### Changed
 
