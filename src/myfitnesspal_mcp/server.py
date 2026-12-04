@@ -70,7 +70,10 @@ def get_store() -> Store:
 def parse_day(value: str | None) -> datetime.date:
     if value is None:
         return datetime.date.today()
-    return datetime.date.fromisoformat(value)
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"dates must be YYYY-MM-DD, got {value!r}") from None
 
 
 def parse_range(

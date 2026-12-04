@@ -435,3 +435,11 @@ def test_modify_food_rejected_add_never_reruns_the_delete(
         )
     removes = [c for c in connected.session.calls if "food/remove" in c[1]]
     assert len(removes) == 1
+
+
+@pytest.mark.parametrize("value", ["07/08/2026", "yesterday", "2026-13-01"])
+def test_bad_dates_name_the_expected_format(value):
+    with pytest.raises(ValueError, match="YYYY-MM-DD") as raised:
+        server.parse_day(value)
+    assert repr(value) in str(raised.value)
+    assert not mfp_client.is_auth_error(raised.value)

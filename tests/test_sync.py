@@ -292,3 +292,9 @@ def test_backfill_of_a_future_range_fetches_nothing(store):
     start = TODAY + datetime.timedelta(days=1)
     sync.backfill(store, client, start, start, today=TODAY)
     assert client.fetched == []
+
+
+def test_poll_names_a_bad_sync_days_setting(store, monkeypatch):
+    monkeypatch.setenv("MFP_SYNC_DAYS", "two weeks")
+    with pytest.raises(ValueError, match="MFP_SYNC_DAYS must be a whole number"):
+        sync.poll(store, FakeSyncClient(), force=True, today=TODAY)
