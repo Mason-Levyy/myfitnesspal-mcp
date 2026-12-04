@@ -44,6 +44,19 @@ All notable changes to this project are documented here. The format follows
   or "token" no longer sets off a session refresh and a misleading "session
   expired" error. The tool now reports the actual problem, such as no food
   found, an expired draft, or an unknown water unit.
+- `fitness_modify_food` no longer loses entries when adding the replacement
+  fails after the original was deleted. The error used to name only the
+  failed add, and a 403 set off a session refresh that ran the whole
+  replacement again, deleting a second identical entry. The error now says
+  the original was removed and needs logging again, and nothing is retried.
+- `fitness_bulk_export` with `sync_first=true` now gap-fills the requested
+  `start`–`end` range. It used to sync the same number of days counting back
+  from today, so exporting an older range synced the wrong days.
+- Reading weight history stops when a page brings no new weigh-ins, so a
+  repeated page can't keep the sync requesting pages forever.
+- A malformed `date`, `start` or `end` now gets an error naming the
+  `YYYY-MM-DD` format, and a non-numeric `MFP_SYNC_DAYS` an error naming
+  the variable, instead of Python's parse errors.
 
 ## [0.5.0] - 2026-11-03
 
