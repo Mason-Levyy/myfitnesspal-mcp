@@ -2,7 +2,7 @@
   "mcpServers": {
     "myfitnesspal": {
       "command": "uvx",
-      "args": ["mfp-mcp==0.5.0"]
+      "args": ["mfp-mcp==0.6.0"]
     }
   }
 }
