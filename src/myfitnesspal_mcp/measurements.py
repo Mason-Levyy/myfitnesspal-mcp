@@ -47,8 +47,11 @@ def weight_history(client, since: date, until: date) -> dict[date, float]:
             client, "measurements/edit", params={"page": page, "type": "Weight"}
         )
         found = page_weights(get_document(client, url))
+        # Stopping on a page with nothing new means a page number past the last
+        # can't loop forever, even if MFP serves the last page again for it.
+        new_days = found.keys() - weights.keys()
         weights.update(found)
-        if not found or min(found) <= since:
+        if not new_days or min(found) <= since:
             break
         page += 1
     return {day: value for day, value in weights.items() if since <= day <= until}
