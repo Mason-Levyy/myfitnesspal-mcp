@@ -418,3 +418,20 @@ def test_bulk_export_sync_first_backfills_the_requested_range(
         (client, datetime.date(2025, 1, 1), datetime.date(2025, 1, 31))
     ]
 
+
+def test_modify_food_rejected_add_never_reruns_the_delete(
+    connected, make_response, monkeypatch
+):
+    def explode():
+        raise AssertionError("a refresh would re-run the delete")
+
+    monkeypatch.setattr(server.refresh, "refresh_session", explode)
+    connected.session.route("POST", "food/add", make_response(status_code=403))
+    with pytest.raises(food_logging.ReplacementFailed, match="no longer in the diary"):
+        asyncio.run(
+            server.fitness_modify_food(
+                query="coffee", new_query="banana", date="2026-07-08"
+            )
+        )
+    removes = [c for c in connected.session.calls if "food/remove" in c[1]]
+    assert len(removes) == 1

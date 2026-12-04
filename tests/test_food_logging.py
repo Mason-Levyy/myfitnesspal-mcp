@@ -366,3 +366,24 @@ def test_missing_draft_quoting_an_auth_word_never_triggers_a_session_refresh(
     with pytest.raises(food_logging.DraftNotFound, match="'token'") as raised:
         food_logging.log_from_draft(client, store, "token", 1)
     assert not mfp_client.is_auth_error(raised.value)
+
+
+@pytest.mark.parametrize("status", [500, 403])
+def test_modify_says_the_original_is_gone_when_the_add_fails(
+    banana_details, store, make_response, status
+):
+    banana_details.session.route("POST", "food/add", make_response(status_code=status))
+    with pytest.raises(food_logging.ReplacementFailed) as raised:
+        food_logging.modify_food(
+            banana_details,
+            store,
+            TODAY,
+            "breakfast",
+            query="coffee",
+            new_query="banana",
+        )
+    assert "Removed 'Coffee, 1 cup' from breakfast" in str(raised.value)
+    assert f"HTTP {status}" in str(raised.value)
+    assert "log it again to restore it" in str(raised.value)
+    assert not mfp_client.is_auth_error(raised.value)
+    assert raised.value.day == TODAY
