@@ -25,11 +25,12 @@ def tolerating_failures(description: str) -> Iterator[None]:
         logger.warning("%s failed: %s", description, exc)
 
 
-def days_to_fetch(cached: set[str], lookback: int, today: date) -> list[date]:
-    """Today is always refetched because the diary is live; past days only when
-    the cache has not synced their diary yet."""
-    past = (today - timedelta(days=offset) for offset in range(1, lookback))
-    return [today] + [day for day in past if day.isoformat() not in cached]
+def days_to_fetch(cached: set[str], start: date, end: date, today: date) -> list[date]:
+    """Today is always refetched because the diary is live; other days only when
+    the cache has not synced their diary yet. Days after today are skipped."""
+    last = min(end, today)
+    days = (last - timedelta(days=offset) for offset in range((last - start).days + 1))
+    return [day for day in days if day == today or day.isoformat() not in cached]
 
 
 def macros(totals: dict) -> dict:
@@ -92,23 +93,29 @@ def poll(
     with _poll_lock:
         if not force and store.last_synced_on() == today.isoformat():
             return
-        _poll_window(store, client, days, today)
+        lookback = max(days or config.sync_days(), 1)
+        _sync_range(store, client, today - timedelta(days=lookback - 1), today, today)
+        store.mark_synced(today)
 
 
-def _poll_window(store: Store, client, days: int | None, today: date) -> None:
-    lookback = days or config.sync_days()
-    window_start = today - timedelta(days=lookback - 1)
-    cached = store.days_with_synced_diary(
-        window_start.isoformat(), (today - timedelta(days=1)).isoformat()
-    )
+def backfill(
+    store: Store, client, start: date, end: date, *, today: date | None = None
+) -> None:
+    with _poll_lock:
+        _sync_range(store, client, start, end, today or date.today())
 
-    for day in days_to_fetch(cached, lookback, today):
+
+def _sync_range(store: Store, client, start: date, end: date, today: date) -> None:
+    last = min(end, today)
+    if start > last:
+        return
+    cached = store.days_with_synced_diary(start.isoformat(), last.isoformat())
+
+    for day in days_to_fetch(cached, start, end, today):
         with tolerating_failures(f"sync for {day}"):
             refresh_day(store, client, day)
 
     with tolerating_failures("weight measurements"):
-        weights = measurements.weight_history(client, window_start, today)
+        weights = measurements.weight_history(client, start, last)
         for day, value in weights.items():
             store.upsert_nutrition(day.isoformat(), weight=value)
-
-    store.mark_synced(today)

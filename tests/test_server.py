@@ -397,3 +397,24 @@ def test_unknown_meal_error_lists_the_configured_meals(monkeypatch):
         asyncio.run(
             server.mcp.call_tool("fitness_log_food", {"query": "egg", "meal": "brunch"})
         )
+
+
+def test_bulk_export_sync_first_backfills_the_requested_range(
+    local_store, client, monkeypatch
+):
+    monkeypatch.setattr(server.mfp_client, "get_client", lambda: client)
+    backfilled = []
+    monkeypatch.setattr(
+        server.sync,
+        "backfill",
+        lambda store, mfp, start, end: backfilled.append((mfp, start, end)),
+    )
+    asyncio.run(
+        server.fitness_bulk_export(
+            start="2025-01-01", end="2025-01-31", sync_first=True
+        )
+    )
+    assert backfilled == [
+        (client, datetime.date(2025, 1, 1), datetime.date(2025, 1, 31))
+    ]
+
