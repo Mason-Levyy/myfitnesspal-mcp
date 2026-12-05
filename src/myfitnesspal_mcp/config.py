@@ -43,4 +43,10 @@ def impersonate() -> str:
 
 
 def sync_days() -> int:
-    return int(os.environ.get("MFP_SYNC_DAYS", "30"))
+    value = os.environ.get("MFP_SYNC_DAYS", "30")
+    try:
+        return int(value)
+    except ValueError:
+        raise ValueError(
+            f"MFP_SYNC_DAYS must be a whole number of days, got {value!r}"
+        ) from None

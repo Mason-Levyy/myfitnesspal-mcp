@@ -11,13 +11,25 @@ TODAY = datetime.date(2026, 7, 8)
 
 def test_days_to_fetch_gaps_only():
     existing = {"2026-07-07", "2026-07-05"}
-    days = sync.days_to_fetch(existing, lookback=4, today=TODAY)
+    start = TODAY - datetime.timedelta(days=3)
+    days = sync.days_to_fetch(existing, start, TODAY, TODAY)
     assert days == [TODAY, datetime.date(2026, 7, 6)]
 
 
 def test_days_to_fetch_always_includes_today():
-    days = sync.days_to_fetch({TODAY.isoformat()}, lookback=1, today=TODAY)
+    days = sync.days_to_fetch({TODAY.isoformat()}, TODAY, TODAY, TODAY)
     assert days == [TODAY]
+
+
+def test_days_to_fetch_covers_a_past_range():
+    start, end = datetime.date(2026, 1, 1), datetime.date(2026, 1, 3)
+    days = sync.days_to_fetch({"2026-01-02"}, start, end, TODAY)
+    assert days == [datetime.date(2026, 1, 3), datetime.date(2026, 1, 1)]
+
+
+def test_days_to_fetch_skips_days_after_today():
+    end = TODAY + datetime.timedelta(days=5)
+    assert sync.days_to_fetch(set(), TODAY, end, TODAY) == [TODAY]
 
 
 def fake_day():
@@ -73,7 +85,9 @@ class FakeSyncClient(FakeClient):
 
     def weight_history(self, since, until):
         self.measurements_earliest = since
-        return {day: value for day, value in self.weights.items() if day >= since}
+        return {
+            day: value for day, value in self.weights.items() if since <= day <= until
+        }
 
 
 def test_refresh_day_populates_store(store):
@@ -249,3 +263,38 @@ def test_poll_skips_bad_days_without_auth_errors(store):
     client = FlakyClient()
     sync.poll(store, client, days=2, force=True)
     assert len(client.fetched) == 2
+
+
+def test_poll_with_zero_lookback_still_fetches_today(store, monkeypatch):
+    monkeypatch.setenv("MFP_SYNC_DAYS", "0")
+    client = FakeSyncClient()
+    sync.poll(store, client, force=True, today=TODAY)
+    assert client.fetched == [TODAY]
+
+
+def test_backfill_syncs_the_requested_range(store):
+    start, end = datetime.date(2026, 1, 1), datetime.date(2026, 1, 3)
+    store.mark_diary_synced("2026-01-02")
+    client = FakeSyncClient()
+    client.weights = {datetime.date(2026, 1, 2): 81.0, TODAY: 80.0}
+
+    sync.backfill(store, client, start, end, today=TODAY)
+
+    assert client.fetched == [end, start]
+    assert client.measurements_earliest == start
+    assert store.day_record("2026-01-02")["nutrition"]["weight"] == 81.0
+    assert store.day_record(TODAY.isoformat())["nutrition"] is None
+    assert store.last_synced_on() is None
+
+
+def test_backfill_of_a_future_range_fetches_nothing(store):
+    client = FakeSyncClient()
+    start = TODAY + datetime.timedelta(days=1)
+    sync.backfill(store, client, start, start, today=TODAY)
+    assert client.fetched == []
+
+
+def test_poll_names_a_bad_sync_days_setting(store, monkeypatch):
+    monkeypatch.setenv("MFP_SYNC_DAYS", "two weeks")
+    with pytest.raises(ValueError, match="MFP_SYNC_DAYS must be a whole number"):
+        sync.poll(store, FakeSyncClient(), force=True, today=TODAY)

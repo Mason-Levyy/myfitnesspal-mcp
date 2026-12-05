@@ -397,3 +397,49 @@ def test_unknown_meal_error_lists_the_configured_meals(monkeypatch):
         asyncio.run(
             server.mcp.call_tool("fitness_log_food", {"query": "egg", "meal": "brunch"})
         )
+
+
+def test_bulk_export_sync_first_backfills_the_requested_range(
+    local_store, client, monkeypatch
+):
+    monkeypatch.setattr(server.mfp_client, "get_client", lambda: client)
+    backfilled = []
+    monkeypatch.setattr(
+        server.sync,
+        "backfill",
+        lambda store, mfp, start, end: backfilled.append((mfp, start, end)),
+    )
+    asyncio.run(
+        server.fitness_bulk_export(
+            start="2025-01-01", end="2025-01-31", sync_first=True
+        )
+    )
+    assert backfilled == [
+        (client, datetime.date(2025, 1, 1), datetime.date(2025, 1, 31))
+    ]
+
+
+def test_modify_food_rejected_add_never_reruns_the_delete(
+    connected, make_response, monkeypatch
+):
+    def explode():
+        raise AssertionError("a refresh would re-run the delete")
+
+    monkeypatch.setattr(server.refresh, "refresh_session", explode)
+    connected.session.route("POST", "food/add", make_response(status_code=403))
+    with pytest.raises(food_logging.ReplacementFailed, match="no longer in the diary"):
+        asyncio.run(
+            server.fitness_modify_food(
+                query="coffee", new_query="banana", date="2026-07-08"
+            )
+        )
+    removes = [c for c in connected.session.calls if "food/remove" in c[1]]
+    assert len(removes) == 1
+
+
+@pytest.mark.parametrize("value", ["07/08/2026", "yesterday", "2026-13-01"])
+def test_bad_dates_name_the_expected_format(value):
+    with pytest.raises(ValueError, match="YYYY-MM-DD") as raised:
+        server.parse_day(value)
+    assert repr(value) in str(raised.value)
+    assert not mfp_client.is_auth_error(raised.value)

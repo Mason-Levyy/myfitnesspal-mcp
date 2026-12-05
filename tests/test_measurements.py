@@ -86,3 +86,14 @@ def test_weight_history_stops_on_an_empty_page(client, make_response):
     )
     assert measurements.weight_history(client, datetime.date(2026, 1, 1), TODAY) == {}
     assert len(client.session.calls) == 1
+
+
+def test_weight_history_stops_when_a_page_repeats(client, make_response):
+    client.session.route(
+        "GET",
+        "measurements/edit",
+        make_response(text=(FIXTURES / "measurements.html").read_text()),
+    )
+    history = measurements.weight_history(client, datetime.date(2026, 1, 1), TODAY)
+    assert len(history) == 3
+    assert len(client.session.calls) == 2

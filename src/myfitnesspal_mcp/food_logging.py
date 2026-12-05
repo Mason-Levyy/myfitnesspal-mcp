@@ -32,6 +32,10 @@ class UnverifiedAdd(UnconfirmedAdd):
     pass
 
 
+class ReplacementFailed(UnconfirmedAdd):
+    pass
+
+
 def _added_entries(before_doc, after_doc) -> list[dict]:
     before = {entry["entry_id"] for entry in diary.diary_entries(before_doc)}
     return [
@@ -365,6 +369,14 @@ def _replace_entry(
             f"If the replacement is not there either, log {removed['removed']!r} "
             "again to restore it.",
             exc.day,
+        ) from exc
+    except Exception as exc:
+        # A DiaryLookupError, so the session refresh never re-runs the delete.
+        raise ReplacementFailed(
+            f"Removed {removed['removed']!r} from {removed['meal']}, but adding "
+            f"the replacement failed ({exc}). {removed['removed']!r} is no longer "
+            "in the diary; log it again to restore it.",
+            day,
         ) from exc
     return {"removed": removed["removed"], **added}
 

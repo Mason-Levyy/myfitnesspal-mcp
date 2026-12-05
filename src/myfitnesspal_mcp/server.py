@@ -70,7 +70,10 @@ def get_store() -> Store:
 def parse_day(value: str | None) -> datetime.date:
     if value is None:
         return datetime.date.today()
-    return datetime.date.fromisoformat(value)
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"dates must be YYYY-MM-DD, got {value!r}") from None
 
 
 def parse_range(
@@ -645,8 +648,7 @@ async def fitness_bulk_export(
     def op():
         store = get_store()
         if sync_first:
-            span = (end_day - start_day).days + 1
-            sync.poll(store, mfp_client.get_client(), days=span, force=True)
+            sync.backfill(store, mfp_client.get_client(), start_day, end_day)
         days = store.export_range(start_day.isoformat(), end_day.isoformat())
         return {
             "start": start_day.isoformat(),
