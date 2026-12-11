@@ -17,6 +17,7 @@ from . import (
     measurements,
     mfp_client,
     notes,
+    quick_add,
     refresh,
     sync,
     water,
@@ -323,6 +324,51 @@ async def fitness_log_food(
         **result,
         **refresh_warning,
         "day": get_store().day_record(result["date"]),
+    }
+
+
+@mcp.tool(title="Quick add calories", annotations=ADDS_TO_MFP)
+async def fitness_quick_add(
+    calories: float,
+    meal: str,
+    date: str | None = None,
+    carbohydrates: float | None = None,
+    fat: float | None = None,
+    protein: float | None = None,
+    ctx: Context = None,
+) -> dict:
+    """Quick Add calories (and optionally macros) to a meal in the real
+    MyFitnessPal diary, without choosing a food: MyFitnessPal's own "Quick add
+    calories". Use it for a rough total, like a restaurant meal; prefer
+    fitness_log_food when the food is known.
+
+    calories: kcal, more than 0 and at most 10000.
+    meal: breakfast|lunch|dinner|snacks or any meal name on the account.
+    date: YYYY-MM-DD (default today).
+    carbohydrates, fat, protein: optional grams, 0 to 1000. MyFitnessPal can
+    reserve Quick Add macros for Premium; if it refuses them nothing is
+    logged, so retry with calories only. Quick Add entries have no name.
+
+    Each call adds a new entry, so calling twice logs it twice. The result
+    lists `added_entries` (entry_id, meal, name) read back from the diary. An
+    error saying the diary could not be read back means the entry may exist:
+    check with fitness_get_day before calling again.
+    """
+    day = parse_day(date)
+    amounts = quick_add.validate(
+        calories, carbohydrates=carbohydrates, fat=fat, protein=protein
+    )
+
+    def op(store, client):
+        return quick_add.quick_add(client, day, meal, amounts)
+
+    result = await add_with_session(ctx, op)
+    refresh_warning = await refresh_after_write(ctx, day)
+    return {
+        "ok": True,
+        **result,
+        **refresh_warning,
+        "day": get_store().day_record(day.isoformat()),
     }
 
 

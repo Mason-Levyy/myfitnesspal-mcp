@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_quick_add` Quick Adds calories, with optional carbohydrates, fat
+  and protein in grams, to a meal and date without choosing a food. It sends
+  the same request as the diary's "Quick add calories" dialog and reads the
+  diary back to report the added entry. Each call adds an entry.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

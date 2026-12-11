@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import date
 
 from lxml import html as lh
@@ -167,21 +168,27 @@ def push_food(
     require_status(resp, "/food/add", (200, 204))
 
 
-def diary_entries(doc: lh.HtmlElement) -> list[dict]:
-    entries = []
-    current_meal = None
+def rows_by_meal(doc: lh.HtmlElement) -> Iterator[tuple[int, str, lh.HtmlElement]]:
+    """Every non-header row with its meal's position and label."""
     meal_position = -1
+    label = None
     for row in doc.xpath("//tr"):
         if _is_meal_header(row):
             meal_position += 1
-            current_meal = normalize_meal(_header_label(row, meal_position))
-            continue
+            label = _header_label(row, meal_position)
+        elif label is not None:
+            yield meal_position, label, row
+
+
+def diary_entries(doc: lh.HtmlElement) -> list[dict]:
+    entries = []
+    for _, label, row in rows_by_meal(doc):
         anchors = row.xpath(".//a[@data-food-entry-id]")
         if anchors:
             entries.append(
                 {
                     "entry_id": anchors[0].get("data-food-entry-id"),
-                    "meal": current_meal,
+                    "meal": normalize_meal(label),
                     "name": anchors[0].text_content().strip(),
                 }
             )
