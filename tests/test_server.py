@@ -443,3 +443,13 @@ def test_bad_dates_name_the_expected_format(value):
         server.parse_day(value)
     assert repr(value) in str(raised.value)
     assert not mfp_client.is_auth_error(raised.value)
+
+
+def test_amount_schema_accepts_numbers_so_the_server_can_explain_the_unit():
+    tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+    for name in ("fitness_log_food", "fitness_modify_food"):
+        kinds = {
+            option.get("type")
+            for option in tools[name].input_schema["properties"]["amount"]["anyOf"]
+        }
+        assert {"string", "number"} <= kinds
