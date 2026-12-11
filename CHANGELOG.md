@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_log_food` and `fitness_modify_food` take an optional `amount`
+  such as `"150 g"`, converted to servings using the chosen serving, so 150 g
+  of a "100 g" serving logs quantity 1.5 instead of 150. It works with
+  servings measured in g, kg, oz, lb, ml, l, cup, tbsp or tsp, replaces
+  `quantity` (passing
+  both is an error), and fails before anything is logged or removed when the
+  serving cannot be converted. With `draft_id` + `option` and no `serving`,
+  the first serving in the same kind of unit is chosen; the error lists the
+  servings when none matches. A bare number such as `150` is rejected with a
+  message asking for a unit. Omitting `amount` changes nothing.
+- Food log results include `total`, the quantity times the serving (for
+  example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
+  serving when the quantity is not 1, so a model can see what is about to be
+  logged. A draft that needs a choice includes a `next_step` hint.
+
+### Changed
+
+- `fitness_log_food` and `fitness_modify_food` now refuse a `quantity` that
+  makes one entry more than 2.5 kg or 2.5 L of a serving measured in g, kg, oz,
+  lb, ml, l, cup, tbsp or tsp, such as 150 of a "100 g" serving or 150 of a
+  "1 cup" serving. Nothing is logged or
+  removed, and the error suggests `amount="150 g"`. Before, MyFitnessPal
+  accepted it, so a model that read "150 grams" as `quantity=150` logged
+  15 kg. To log that much on purpose, pass it as `amount` (e.g. `"6 kg"`),
+  which is not limited.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

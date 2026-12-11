@@ -387,3 +387,268 @@ def test_modify_says_the_original_is_gone_when_the_add_fails(
     assert "log it again to restore it" in str(raised.value)
     assert not mfp_client.is_auth_error(raised.value)
     assert raised.value.day == TODAY
+
+
+@pytest.fixture
+def banana_in_grams(client):
+    client.add_food_details(
+        999,
+        calories=89.0,
+        verified=True,
+        nutrition={"protein": 1.1, "carbohydrates": 23.0, "fat": 0.3},
+        serving_sizes=[
+            {"value": 100.0, "unit": "g", "nutrition_multiplier": 1.0},
+            {"value": 1.0, "unit": "cup", "nutrition_multiplier": 2.4},
+        ],
+    )
+    return client
+
+
+def _logged_quantity(client):
+    _, _, kwargs = _posts_to(client, "food/add")[-1]
+    return kwargs["data"]["food_entry[quantity]"]
+
+
+def test_log_from_draft_converts_amount_to_servings(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    result = food_logging.log_from_draft(
+        banana_in_grams, store, draft["draft_id"], option=1, serving=0, amount="150 g"
+    )
+    assert result["serving"] == "100 g"
+    assert result["quantity"] == 1.5
+    assert _logged_quantity(banana_in_grams) == "1.5"
+
+
+def test_amount_and_quantity_together_log_nothing(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    with pytest.raises(ValueError, match="quantity or amount, not both"):
+        food_logging.log_from_draft(
+            banana_in_grams,
+            store,
+            draft["draft_id"],
+            option=1,
+            serving=0,
+            quantity=150,
+            amount="150 g",
+        )
+    assert _food_adds(banana_in_grams) == []
+
+
+def test_amount_with_a_non_weight_serving_logs_nothing(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    with pytest.raises(ValueError, match="the serving .1 cup. is a volume"):
+        food_logging.log_from_draft(
+            banana_in_grams,
+            store,
+            draft["draft_id"],
+            option=1,
+            serving=1,
+            amount="150 g",
+        )
+    assert _food_adds(banana_in_grams) == []
+
+
+def test_bare_query_converts_amount_using_the_pinned_serving(client, store):
+    store.set_pin("banana", "555", "77", "Banana", "100 g")
+    result = food_logging.log_by_query(
+        client, store, "banana", TODAY, meal="lunch", amount="150 g"
+    )
+    assert result["quantity"] == 1.5
+    assert _logged_quantity(client) == "1.5"
+
+
+def test_bare_query_without_amount_still_logs_one_serving(client, store):
+    store.set_pin("banana", "555", "77", "Banana", "100 g")
+    food_logging.log_by_query(client, store, "banana", TODAY, meal="lunch")
+    assert _logged_quantity(client) == "1.0"
+
+
+def test_modify_converts_amount_for_a_draft_choice(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    result = food_logging.modify_food(
+        banana_in_grams,
+        store,
+        TODAY,
+        "breakfast",
+        query="coffee",
+        draft_id=draft["draft_id"],
+        option=1,
+        serving=0,
+        amount="150 g",
+    )
+    assert result["quantity"] == 1.5
+    assert _logged_quantity(banana_in_grams) == "1.5"
+
+
+def test_modify_rejects_an_unusable_amount_before_removing_anything(client, store):
+    store.set_pin("banana", "555", "77", "Banana", "1 medium")
+    with pytest.raises(ValueError, match="not a weight or volume"):
+        food_logging.modify_food(
+            client,
+            store,
+            TODAY,
+            "breakfast",
+            query="coffee",
+            new_query="banana",
+            amount="150 g",
+        )
+    assert _posts_to(client, "food/remove") == []
+    assert _food_adds(client) == []
+
+
+@pytest.fixture
+def banana_cup_first(client):
+    client.add_food_details(
+        999,
+        calories=89.0,
+        verified=True,
+        nutrition={"protein": 1.1, "carbohydrates": 23.0, "fat": 0.3},
+        serving_sizes=[
+            {"value": 1.0, "unit": "cup", "nutrition_multiplier": 2.4},
+            {"value": 100.0, "unit": "g", "nutrition_multiplier": 1.0},
+        ],
+    )
+    return client
+
+
+def test_amount_picks_the_serving_in_grams_when_none_is_given(banana_cup_first, store):
+    draft = food_logging.draft_food(banana_cup_first, store, "banana", TODAY)
+    assert draft["options"][0]["servings"][0]["label"] == "1 cup"
+    result = food_logging.log_from_draft(
+        banana_cup_first, store, draft["draft_id"], option=1, amount="150 g"
+    )
+    assert result["serving"] == "100 g"
+    assert result["quantity"] == 1.5
+    assert _logged_quantity(banana_cup_first) == "1.5"
+
+
+def test_explicit_serving_wins_over_the_automatic_pick(banana_cup_first, store):
+    draft = food_logging.draft_food(banana_cup_first, store, "banana", TODAY)
+    with pytest.raises(ValueError, match="the serving .1 cup. is a volume"):
+        food_logging.log_from_draft(
+            banana_cup_first,
+            store,
+            draft["draft_id"],
+            option=1,
+            serving=0,
+            amount="150 g",
+        )
+    assert _food_adds(banana_cup_first) == []
+
+
+def test_amount_lists_the_servings_when_none_matches(banana_details, store):
+    draft = food_logging.draft_food(banana_details, store, "banana", TODAY)
+    with pytest.raises(ValueError, match="1 medium.*1 large.*Pass quantity"):
+        food_logging.log_from_draft(
+            banana_details, store, draft["draft_id"], option=1, amount="150 g"
+        )
+    assert _food_adds(banana_details) == []
+
+
+def test_modify_picks_the_serving_in_grams_and_keeps_the_old_entry_on_error(
+    banana_cup_first, store
+):
+    draft = food_logging.draft_food(banana_cup_first, store, "banana", TODAY)
+    result = food_logging.modify_food(
+        banana_cup_first,
+        store,
+        TODAY,
+        "breakfast",
+        query="coffee",
+        draft_id=draft["draft_id"],
+        option=1,
+        amount="150 g",
+    )
+    assert result["serving"] == "100 g"
+    assert _logged_quantity(banana_cup_first) == "1.5"
+
+
+def test_bare_query_refuses_quantity_that_looks_like_grams(client, store):
+    store.set_pin("banana", "555", "77", "Banana", "100 g")
+    with pytest.raises(ValueError, match="amount='150 g'"):
+        food_logging.log_by_query(
+            client, store, "banana", TODAY, meal="lunch", quantity=150
+        )
+    assert _food_adds(client) == []
+
+
+def test_bare_query_allows_a_large_quantity_of_a_one_gram_serving(client, store):
+    store.set_pin("banana", "555", "77", "Banana", "1 g")
+    food_logging.log_by_query(
+        client, store, "banana", TODAY, meal="lunch", quantity=150
+    )
+    assert _logged_quantity(client) == "150"
+
+
+def test_draft_choice_refuses_quantity_that_looks_like_grams(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    with pytest.raises(ValueError, match="amount='150 g'"):
+        food_logging.log_from_draft(
+            banana_in_grams,
+            store,
+            draft["draft_id"],
+            option=1,
+            serving=0,
+            quantity=150,
+        )
+    assert _food_adds(banana_in_grams) == []
+
+
+def test_an_explicit_large_amount_is_not_refused(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    result = food_logging.log_from_draft(
+        banana_in_grams, store, draft["draft_id"], option=1, serving=0, amount="6 kg"
+    )
+    assert result["quantity"] == 60.0
+
+
+def test_modify_refuses_a_gram_like_quantity_before_removing_anything(client, store):
+    store.set_pin("banana", "555", "77", "Banana", "100 g")
+    with pytest.raises(ValueError, match="amount='150 g'"):
+        food_logging.modify_food(
+            client,
+            store,
+            TODAY,
+            "breakfast",
+            query="coffee",
+            new_query="banana",
+            quantity=150,
+        )
+    assert _posts_to(client, "food/remove") == []
+    assert _food_adds(client) == []
+
+
+def test_unresolved_query_tells_the_model_how_to_finish_with_amount(
+    banana_details, store
+):
+    result = food_logging.log_by_query(
+        banana_details, store, "bread", TODAY, meal="breakfast", amount="150 g"
+    )
+    assert result["needs_choice"] is True
+    assert "amount='150 g'" in result["next_step"]
+    assert _food_adds(banana_details) == []
+
+
+def test_logged_result_shows_the_total_so_the_model_can_check_it(
+    banana_in_grams, store
+):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    result = food_logging.log_from_draft(
+        banana_in_grams, store, draft["draft_id"], option=1, serving=0, amount="150 g"
+    )
+    assert result["total"] == "150 g"
+
+
+def test_draft_shows_each_servings_total_when_quantity_is_not_one(
+    banana_in_grams, store
+):
+    draft = food_logging.draft_food(
+        banana_in_grams, store, "banana", TODAY, quantity=150
+    )
+    banana = draft["options"][0]
+    assert [s["total"] for s in banana["servings"]] == ["15000 g", "150 cup"]
+
+
+def test_draft_stays_quiet_about_totals_for_a_single_serving(banana_in_grams, store):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    assert all("total" not in s for s in draft["options"][0]["servings"])

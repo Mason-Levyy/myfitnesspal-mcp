@@ -5,6 +5,12 @@ from datetime import date
 from . import diary, food_search
 from .entry_matching import DiaryLookupError
 from .food_ranking import MacroTargets, normalize_query, rank_candidates
+from .serving_amount import (
+    check_quantity_is_plausible,
+    entry_total,
+    quantity_for_amount,
+    serving_index_for_amount,
+)
 
 DEFAULT_MEAL = "breakfast"
 BARE_QUERY_LIMIT = 10
@@ -77,7 +83,14 @@ def _include_pin(candidates: list[dict], pin: dict) -> None:
     candidates.append(_pinned_candidate(pin))
 
 
-def _option_view(option: dict) -> dict:
+def _serving_view(index: int, serving: dict, quantity: float) -> dict:
+    view = {"serving": index, "label": serving["label"]}
+    if quantity != 1:
+        view["total"] = entry_total(quantity, serving["label"])
+    return {**view, **serving["nutrition"], "fits_targets": serving["fits_targets"]}
+
+
+def _option_view(option: dict, quantity: float) -> dict:
     return {
         "option": option["option"],
         "name": option["name"],
@@ -87,12 +100,7 @@ def _option_view(option: dict) -> dict:
         "fits_targets": option["fits_targets"],
         "suggested_serving": option["serving_index"],
         "servings": [
-            {
-                "serving": index,
-                "label": serving["label"],
-                **serving["nutrition"],
-                "fits_targets": serving["fits_targets"],
-            }
+            _serving_view(index, serving, quantity)
             for index, serving in enumerate(option["servings"])
         ],
     }
@@ -106,7 +114,9 @@ def _draft_view(draft_id: str, body: dict) -> dict:
         "meal": body["meal"],
         "quantity": body["quantity"],
         "targets": body["targets"],
-        "options": [_option_view(option) for option in body["options"]],
+        "options": [
+            _option_view(option, body["quantity"]) for option in body["options"]
+        ],
     }
 
 
@@ -170,6 +180,21 @@ def _chosen_serving(option: dict, serving: int | None) -> tuple[str, str | None]
     return servings[index]["weight_id"], servings[index]["label"]
 
 
+def _resolve_quantity(
+    food: dict,
+    quantity: float | None,
+    amount: str | float | None,
+    default: float = 1.0,
+) -> float:
+    if amount is None:
+        resolved = default if quantity is None else quantity
+        check_quantity_is_plausible(resolved, food.get("serving"))
+        return resolved
+    if quantity is not None:
+        raise ValueError("pass quantity or amount, not both")
+    return quantity_for_amount(amount, food.get("serving"))
+
+
 def log_exact(
     client,
     food: dict,
@@ -215,13 +240,18 @@ def log_exact(
         "weight_id": food["weight_id"],
         "serving": food.get("serving"),
         "quantity": quantity,
+        "total": entry_total(quantity, food.get("serving")),
         "meal": meal,
         "date": day.isoformat(),
     }
 
 
 def _draft_choice(
-    store, draft_id: str, option: int, serving: int | None
+    store,
+    draft_id: str,
+    option: int,
+    serving: int | None,
+    amount: str | float | None = None,
 ) -> tuple[dict, dict]:
     body = store.draft(draft_id)
     if body is None:
@@ -233,6 +263,10 @@ def _draft_choice(
     if not 1 <= option <= len(options):
         raise ValueError(f"option must be between 1 and {len(options)}")
     chosen = options[option - 1]
+    if serving is None and amount is not None:
+        serving = serving_index_for_amount(
+            amount, [entry["label"] for entry in chosen["servings"]]
+        )
     weight_id, serving_label = _chosen_serving(chosen, serving)
     food = {
         "food_id": chosen["food_id"],
@@ -282,13 +316,15 @@ def log_from_draft(
     *,
     serving: int | None = None,
     quantity: float | None = None,
+    amount: str | float | None = None,
     meal: str | None = None,
     day: date | None = None,
     pin: bool = True,
 ) -> dict:
-    body, food = _draft_choice(store, draft_id, option, serving)
+    body, food = _draft_choice(store, draft_id, option, serving, amount)
+    resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
     return _log_choice(
-        client, store, body, food, quantity=quantity, meal=meal, day=day, pin=pin
+        client, store, body, food, quantity=resolved, meal=meal, day=day, pin=pin
     )
 
 
@@ -324,12 +360,29 @@ def _unambiguous_food(
     return food, search_results
 
 
+def _choice_next_step(amount: str | float | None) -> str:
+    example = "'150 g'" if amount is None else repr(amount)
+    return (
+        "nothing was logged; call fitness_log_food with this draft_id and the "
+        f"option you pick. For a weight or volume pass amount={example} and "
+        "leave quantity out (quantity is the number of servings, never grams)."
+    )
+
+
 def log_by_query(
-    client, store, query: str, day: date, *, meal: str, quantity: float
+    client,
+    store,
+    query: str,
+    day: date,
+    *,
+    meal: str,
+    quantity: float | None = None,
+    amount: str | float | None = None,
 ) -> dict:
     food, search_results = _unambiguous_food(client, store, query)
     if food:
-        result = log_exact(client, food, day, meal, quantity=quantity)
+        resolved = _resolve_quantity(food, quantity, amount)
+        result = log_exact(client, food, day, meal, quantity=resolved)
         return {**result, "source": food["source"]}
     draft = draft_food(
         client,
@@ -337,11 +390,16 @@ def log_by_query(
         query,
         day,
         meal=meal,
-        quantity=quantity,
+        quantity=1.0 if quantity is None else quantity,
         limit=BARE_QUERY_LIMIT,
         search_results=search_results,
     )
-    return {"logged": None, "needs_choice": True, **draft}
+    return {
+        "logged": None,
+        "needs_choice": True,
+        "next_step": _choice_next_step(amount),
+        **draft,
+    }
 
 
 def _replace_entry(
@@ -403,6 +461,7 @@ def modify_food(
     query: str,
     new_query: str | None = None,
     quantity: float | None = None,
+    amount: str | float | None = None,
     draft_id: str | None = None,
     option: int | None = None,
     serving: int | None = None,
@@ -410,7 +469,8 @@ def modify_food(
     if draft_id is not None:
         if option is None:
             raise ValueError("option is required with draft_id")
-        body, food = _draft_choice(store, draft_id, option, serving)
+        body, food = _draft_choice(store, draft_id, option, serving, amount)
+        resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
         return _replace_entry(
             client,
             day,
@@ -421,14 +481,13 @@ def modify_food(
                 store,
                 body,
                 food,
-                quantity=quantity,
+                quantity=resolved,
                 meal=meal,
                 day=day,
                 page=page,
             ),
         )
     replacement_query = new_query or query
-    chosen_quantity = 1.0 if quantity is None else quantity
     food, search_results = _unambiguous_food(client, store, replacement_query)
     if food is None:
         draft = draft_food(
@@ -437,18 +496,19 @@ def modify_food(
             replacement_query,
             day,
             meal=meal,
-            quantity=chosen_quantity,
+            quantity=1.0 if quantity is None else quantity,
             limit=BARE_QUERY_LIMIT,
             search_results=search_results,
         )
         return _replacement_choices(draft)
+    resolved = _resolve_quantity(food, quantity, amount)
     result = _replace_entry(
         client,
         day,
         meal,
         query=query,
         log_replacement=lambda page: log_exact(
-            client, food, day, meal, quantity=chosen_quantity, page=page
+            client, food, day, meal, quantity=resolved, page=page
         ),
     )
     return {**result, "source": food["source"]}
