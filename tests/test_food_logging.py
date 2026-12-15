@@ -652,3 +652,51 @@ def test_draft_shows_each_servings_total_when_quantity_is_not_one(
 def test_draft_stays_quiet_about_totals_for_a_single_serving(banana_in_grams, store):
     draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
     assert all("total" not in s for s in draft["options"][0]["servings"])
+
+
+@pytest.mark.parametrize("bad_amount", [150, "150", "3 cookies"])
+def test_unresolved_query_rejects_an_unreadable_amount_before_searching(
+    banana_details, store, bad_amount
+):
+    with pytest.raises(ValueError, match="could not read amount"):
+        food_logging.log_by_query(
+            banana_details, store, "bread", TODAY, meal="breakfast", amount=bad_amount
+        )
+    assert _food_adds(banana_details) == []
+
+
+def test_unresolved_query_rejects_quantity_and_amount_together(banana_details, store):
+    with pytest.raises(ValueError, match="not both"):
+        food_logging.log_by_query(
+            banana_details,
+            store,
+            "bread",
+            TODAY,
+            meal="breakfast",
+            quantity=1.5,
+            amount="150 g",
+        )
+    assert _food_adds(banana_details) == []
+
+
+def test_modify_rejects_an_unreadable_amount_before_drafting(banana_details, store):
+    with pytest.raises(ValueError, match="could not read amount"):
+        food_logging.modify_food(
+            banana_details, store, TODAY, "breakfast", query="bread", amount=150
+        )
+    assert _posts_to(banana_details, "delete") == []
+
+
+def test_modify_draft_tells_the_model_how_to_finish_with_amount(banana_details, store):
+    result = food_logging.modify_food(
+        banana_details,
+        store,
+        TODAY,
+        "breakfast",
+        query="coffee",
+        new_query="bread",
+        amount="150 g",
+    )
+    assert result["needs_choice"] is True
+    assert "amount='150 g'" in result["next_step"]
+    assert _posts_to(banana_details, "food/remove") == []

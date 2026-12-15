@@ -1,6 +1,6 @@
 import re
 
-_MEASURE = re.compile(r"(\d+(?:\.\d+)?|\.\d+)\s*([a-z]+)(?:\(s\))?")
+_MEASURE = re.compile(r"(\d+(?:\.\d+)?|\.\d+)\s*([a-z]+(?: [a-z]+)?)(?:\(s\))?")
 
 _UNIT_FAMILIES = (
     (("g", "gram", "grams"), "weight", 1.0),
@@ -12,30 +12,46 @@ _UNIT_FAMILIES = (
     (("cup", "cups"), "volume", 236.588),
     (("tbsp", "tbsps", "tablespoon", "tablespoons"), "volume", 14.7868),
     (("tsp", "tsps", "teaspoon", "teaspoons"), "volume", 4.92892),
+    (
+        (
+            "fl oz",
+            "floz",
+            "fl ounce",
+            "fl ounces",
+            "fluid oz",
+            "fluid ounce",
+            "fluid ounces",
+        ),
+        "volume",
+        29.5735,
+    ),
 )
 _UNITS = {
     name: (dimension, factor, names[0])
     for names, dimension, factor in _UNIT_FAMILIES
     for name in names
 }
-_HOW_TO_RECOVER = "Pass quantity (the number of servings) instead."
+_HOW_TO_RECOVER = (
+    "Pass quantity (the number of servings, e.g. 5 slices), never the number of grams."
+)
+
+
+# One singular food entry over 2.5kg or 2.5L is almost always a quantity mistake.
+# It exists to signal worse LLMs that they may be selecting the wrong serving size.
 MAX_ENTRY_BASE_AMOUNT = 2500.0
 _BASE_UNIT = {"weight": "g", "volume": "ml"}
 
 
 def _parse(text: str) -> tuple[str, float, str] | None:
     match = _MEASURE.fullmatch(text.strip().lower())
-    unit = _UNITS.get(match.group(2)) if match else None
+    if match is None:
+        return None
+    unit = _UNITS.get(match.group(2))
     if unit is None:
         return None
     dimension, factor, canonical = unit
     base_amount = float(match.group(1)) * factor
     return (dimension, base_amount, canonical) if base_amount > 0 else None
-
-
-def _measure(text: str) -> tuple[str, float] | None:
-    parsed = _parse(text)
-    return parsed[:2] if parsed else None
 
 
 def _as_text(amount: str | float) -> str:
@@ -63,18 +79,19 @@ def serving_index_for_amount(amount: str | float, labels: list[str]) -> int | No
 def entry_total(quantity: float, serving_label: str | None) -> str | None:
     if serving_label is None:
         return None
-    match = _MEASURE.fullmatch(serving_label.strip().lower())
-    unit = _UNITS.get(match.group(2)) if match else None
-    if unit is None:
+    parsed = _parse(serving_label)
+    if parsed is None:
         return f"{quantity:g} × {serving_label}"
-    return f"{quantity * float(match.group(1)):g} {unit[2]}"
+    _, base_amount, canonical = parsed
+    per_serving = base_amount / _UNITS[canonical][1]
+    return f"{quantity * per_serving:g} {canonical}"
 
 
 def check_quantity_is_plausible(quantity: float, serving_label: str | None) -> None:
-    measured = _measure(serving_label) if serving_label else None
+    measured = _parse(serving_label) if serving_label else None
     if measured is None:
         return
-    dimension, per_serving = measured
+    dimension, per_serving, _ = measured
     total = quantity * per_serving
     if total <= MAX_ENTRY_BASE_AMOUNT:
         return
@@ -87,21 +104,34 @@ def check_quantity_is_plausible(quantity: float, serving_label: str | None) -> N
     )
 
 
+def check_amount_is_usable(quantity: float | None, amount: str | float | None) -> None:
+    if amount is None:
+        return
+    if quantity is not None:
+        raise ValueError("pass quantity or amount, not both")
+    if _parse(_as_text(amount)) is None:
+        raise ValueError(_unreadable_amount(amount))
+
+
+def _unreadable_amount(amount: str | float) -> str:
+    return (
+        f"could not read amount {_as_text(amount)!r}: it needs a positive number "
+        "and a unit, like '150 g', '250 ml' or '4 oz' (a bare number is "
+        "ambiguous). " + _HOW_TO_RECOVER
+    )
+
+
 def quantity_for_amount(amount: str | float, serving_label: str | None) -> float:
     amount = _as_text(amount)
-    wanted = _measure(amount)
+    wanted = _parse(amount)
     if wanted is None:
-        raise ValueError(
-            f"could not read amount {amount!r}: it needs a positive number and a "
-            "unit, like '150 g', '250 ml' or '4 oz' (a bare number is ambiguous). "
-            + _HOW_TO_RECOVER
-        )
+        raise ValueError(_unreadable_amount(amount))
     if serving_label is None:
         raise ValueError(
             f"amount {amount!r} needs a serving size to divide by, and this food "
             "has none on record. " + _HOW_TO_RECOVER
         )
-    per_serving = _measure(serving_label)
+    per_serving = _parse(serving_label)
     if per_serving is None:
         raise ValueError(
             f"amount {amount!r} cannot be converted: the serving is "

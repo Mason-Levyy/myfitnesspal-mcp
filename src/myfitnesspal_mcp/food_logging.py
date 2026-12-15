@@ -6,6 +6,7 @@ from . import diary, food_search
 from .entry_matching import DiaryLookupError
 from .food_ranking import MacroTargets, normalize_query, rank_candidates
 from .serving_amount import (
+    check_amount_is_usable,
     check_quantity_is_plausible,
     entry_total,
     quantity_for_amount,
@@ -186,12 +187,11 @@ def _resolve_quantity(
     amount: str | float | None,
     default: float = 1.0,
 ) -> float:
+    check_amount_is_usable(quantity, amount)
     if amount is None:
         resolved = default if quantity is None else quantity
         check_quantity_is_plausible(resolved, food.get("serving"))
         return resolved
-    if quantity is not None:
-        raise ValueError("pass quantity or amount, not both")
     return quantity_for_amount(amount, food.get("serving"))
 
 
@@ -250,7 +250,8 @@ def _draft_choice(
     store,
     draft_id: str,
     option: int,
-    serving: int | None,
+    *,
+    serving: int | None = None,
     amount: str | float | None = None,
 ) -> tuple[dict, dict]:
     body = store.draft(draft_id)
@@ -321,7 +322,7 @@ def log_from_draft(
     day: date | None = None,
     pin: bool = True,
 ) -> dict:
-    body, food = _draft_choice(store, draft_id, option, serving, amount)
+    body, food = _draft_choice(store, draft_id, option, serving=serving, amount=amount)
     resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
     return _log_choice(
         client, store, body, food, quantity=resolved, meal=meal, day=day, pin=pin
@@ -360,12 +361,18 @@ def _unambiguous_food(
     return food, search_results
 
 
-def _choice_next_step(amount: str | float | None) -> str:
+def _amount_hint(amount: str | float | None) -> str:
     example = "'150 g'" if amount is None else repr(amount)
     return (
+        f"For a weight or volume pass amount={example} and leave quantity out "
+        "(quantity is the number of servings, never grams)."
+    )
+
+
+def _choice_next_step(amount: str | float | None) -> str:
+    return (
         "nothing was logged; call fitness_log_food with this draft_id and the "
-        f"option you pick. For a weight or volume pass amount={example} and "
-        "leave quantity out (quantity is the number of servings, never grams)."
+        f"option you pick. {_amount_hint(amount)}"
     )
 
 
@@ -379,6 +386,7 @@ def log_by_query(
     quantity: float | None = None,
     amount: str | float | None = None,
 ) -> dict:
+    check_amount_is_usable(quantity, amount)
     food, search_results = _unambiguous_food(client, store, query)
     if food:
         resolved = _resolve_quantity(food, quantity, amount)
@@ -439,14 +447,14 @@ def _replace_entry(
     return {"removed": removed["removed"], **added}
 
 
-def _replacement_choices(draft: dict) -> dict:
+def _replacement_choices(draft: dict, amount: str | float | None) -> dict:
     return {
         "removed": None,
         "logged": None,
         "needs_choice": True,
         "next_step": (
             "nothing was changed; call fitness_modify_food again with the "
-            "same query plus draft_id and option"
+            f"same query plus draft_id and option. {_amount_hint(amount)}"
         ),
         **draft,
     }
@@ -466,10 +474,13 @@ def modify_food(
     option: int | None = None,
     serving: int | None = None,
 ) -> dict:
+    check_amount_is_usable(quantity, amount)
     if draft_id is not None:
         if option is None:
             raise ValueError("option is required with draft_id")
-        body, food = _draft_choice(store, draft_id, option, serving, amount)
+        body, food = _draft_choice(
+            store, draft_id, option, serving=serving, amount=amount
+        )
         resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
         return _replace_entry(
             client,
@@ -500,7 +511,7 @@ def modify_food(
             limit=BARE_QUERY_LIMIT,
             search_results=search_results,
         )
-        return _replacement_choices(draft)
+        return _replacement_choices(draft, amount)
     resolved = _resolve_quantity(food, quantity, amount)
     result = _replace_entry(
         client,

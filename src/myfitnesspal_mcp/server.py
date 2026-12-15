@@ -170,7 +170,10 @@ async def fitness_search_food(
     """Search MyFitnessPal's food database and return candidate matches.
 
     Each candidate has name, brand, calories, macros, serving, and the
-    food_id + weight_id to pass to fitness_log_food to log exactly that item.
+    food_id + weight_id of its first serving.
+    To log a weight or volume ("150 g"), do not use these ids:
+    call fitness_draft_food and log with
+    draft_id + option + amount.
     """
 
     def op(store, client):
@@ -266,15 +269,25 @@ async def fitness_log_food(
 
     To log by weight or volume ("150 grams"), pass amount="150 g" and leave
     quantity out: quantity is the number of servings, so for a "100 g"
-    serving 150 g is quantity 1.5, never 150. With draft_id + option and no
-    serving, the first serving measured in the same kind of unit (g, kg, oz,
-    lb for weight; ml, l for volume) is chosen for you; an explicit serving
-    must be one of those. Pass quantity or amount, not both.
+    serving 150 g is quantity 1.5, never 150.
+    With draft_id + option and no serving,
+    the first serving measured in the same kind of unit (g, kg, oz,
+    lb for weight; ml, l, cup, tbsp, tsp, fl oz) is chosen for you;
+    an explicit serving must be one of those.
+    Pass quantity or amount, not both.
+    If no serving is measured in g, ml or similar, amount is refused: then
+    convert yourself to servings (e.g. 150 g of a "1 slice (30 g)" food is
+    quantity 5), or ask the user. Never pass the number of grams as quantity.
 
     With only `query`: logs a pinned food, or the single exact-name match;
     otherwise nothing is logged and a draft is returned (needs_choice=true)
-    to pick from. With food_id + weight_id (from fitness_search_food): logs
-    exactly that item, `query` being its display name.
+    to pick from.
+
+    With food_id + weight_id (from fitness_search_food): logs exactly that
+    item, `query` being its display name. Use it only for whole servings
+    (quantity 1, 2...): the server cannot check the size of an unknown
+    serving, so quantity=150 here logs 150 servings, which may be 150 cups.
+    For grams or ml use draft_id + option + amount instead.
 
     A logged result has `total` (quantity × serving, e.g. "150 g"): check it
     is what was asked. It lists `added_entries` (meal, name): what
@@ -285,10 +298,12 @@ async def fitness_log_food(
     before logging it again.
 
     meal: breakfast|lunch|dinner|snacks (default breakfast) or any meal name
-    on the account. quantity: number of servings (default 1), never grams or
+    on the account.
+    quantity: number of servings (default 1), never grams or
     ml: for a weight or volume use amount. A quantity that makes the entry
-    more than 2.5 kg or 2.5 L (g, oz, ml, cup...) is refused. date: YYYY-MM-DD
-    (default today).
+    more than 2.5 kg or 2.5 L (g, oz, ml, cup...) is refused except with
+    food_id + weight_id, which is not checked.
+    date: YYYY-MM-DD (default today).
     """
     explicit_day = parse_day(date) if date else None
     day = explicit_day or parse_day(None)

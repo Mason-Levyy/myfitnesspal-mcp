@@ -21,6 +21,8 @@ from myfitnesspal_mcp.serving_amount import (
         ("4 oz", "1 oz", 4.0),
         ("100 g", "1 oz", 3.5274),
         ("2 lb", "1 kg", 0.9072),
+        ("8 fl oz", "1 ml", 236.588),
+        ("240 ml", "8 fl oz", 1.0144),
     ],
 )
 def test_amount_becomes_the_number_of_servings(amount, serving, expected):
@@ -147,3 +149,8 @@ def test_cups_count_as_volume_so_150_cups_is_refused():
 
 def test_amount_in_ml_converts_to_cups():
     assert quantity_for_amount("250 ml", "1 cup") == pytest.approx(1.0567, abs=1e-3)
+
+
+@pytest.mark.parametrize("name", ["fl oz", "fl ounce", "fl ounces", "fluid oz"])
+def test_every_fluid_ounce_spelling_reads_as_a_volume(name):
+    assert quantity_for_amount(f"2 {name}", "1 ml") == 59.147
