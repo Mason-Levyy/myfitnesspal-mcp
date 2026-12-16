@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
   example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
   serving when the quantity is not 1, so a model can see what is about to be
   logged. A draft that needs a choice includes a `next_step` hint.
+- `fitness_log_weight` takes an optional `unit` (kg or lbs) for what the
+  number is in. MyFitnessPal converts it to the account's display unit.
 
 ### Changed
 
@@ -40,6 +42,17 @@ All notable changes to this project are documented here. The format follows
   and that a weight or volume such as `"150 g"` should be logged through
   `fitness_draft_food` with `amount`. Models may now draft instead of logging
   search results directly.
+- `fitness_log_weight` without `unit` now logs a kilogram account's weight
+  in kilograms. Upgrading fixes those weights going forward; entries logged
+  before stay as they were saved, so check recent weigh-ins on a kilogram
+  account and re-log any that show the wrong value. Pound and stone accounts
+  log as before.
+
+### Fixed
+
+- `fitness_log_weight` saved every weight as pounds, so 80 on a kilogram
+  account landed as 36.3 kg: the v2 API ignores the unit. It now writes
+  through the website's own measurements route, which takes one.
 
 ## [0.6.0] - 2026-12-04
 
