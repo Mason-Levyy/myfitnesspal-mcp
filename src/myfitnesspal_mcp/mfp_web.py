@@ -43,6 +43,26 @@ def api_headers(client, extra: dict | None = None) -> dict:
     return headers
 
 
+def site_json_headers(client) -> dict:
+    """The website's own /api routes run on the session cookie plus the
+    NextAuth csrf token, not the v2 API's Bearer token."""
+    resp = client.session.get(site_url(client, "api/auth/csrf"))
+    try:
+        csrf = resp.json()["csrfToken"]
+    except (ValueError, KeyError, TypeError) as exc:
+        # "csrf" in the message sends this through is_auth_error's refresh: an
+        # HTML login or Cloudflare page here means the session needs renewing.
+        raise RuntimeError(
+            f"MyFitnessPal sent no csrf token (HTTP {resp.status_code})"
+        ) from exc
+    return {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrf,
+        "Origin": ORIGIN,
+    }
+
+
 def form_headers(
     client, csrf: str, referer: str, accept: str | None = None
 ) -> dict[str, str]:

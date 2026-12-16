@@ -446,18 +446,23 @@ async def fitness_complete_day(
 
 @mcp.tool(title="Log weight", annotations=SETS_IN_MFP)
 async def fitness_log_weight(
-    weight: float, date: str | None = None, ctx: Context = None
+    weight: float,
+    date: str | None = None,
+    unit: str | None = None,
+    ctx: Context = None,
 ) -> dict:
     """Log a weight measurement to MyFitnessPal.
 
-    weight: in your MyFitnessPal account's display unit (kg or lbs).
+    weight: the scale reading. unit: kg or lbs; omit it to use your
+    MyFitnessPal account's display unit (lbs for accounts set to stones).
+    MyFitnessPal stores it in the display unit, which the result reports.
     Logging twice for the same date updates that day's measurement.
     date: YYYY-MM-DD (default: today).
     """
     day = parse_day(date)
 
     def op(store, client):
-        result = measurements.set_weight(client, day, weight)
+        result = measurements.set_weight(client, day, weight, unit)
         store.upsert_nutrition(day.isoformat(), weight=result["weight"])
         return {"ok": True, **result}
 

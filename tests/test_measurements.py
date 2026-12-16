@@ -2,39 +2,99 @@ import datetime
 import json
 from pathlib import Path
 
+import pytest
 from lxml import html as lh
 
-from myfitnesspal_mcp import measurements
+from myfitnesspal_mcp import measurements, mfp_client
 
 TODAY = datetime.date(2026, 7, 8)
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_set_weight_posts_v2_items(client, make_response):
+def route_weight_put(client, make_response, account_unit="kilograms"):
     client.session.route(
-        "POST",
-        "v2/measurements",
+        "GET", "api/auth/csrf", make_response(json_data={"csrfToken": "csrf-1"})
+    )
+    client.session.route(
+        "GET",
+        "v2/users/user-1",
         make_response(
-            status_code=200,
-            json_data={
-                "items": [
-                    {
-                        "type": "Weight",
-                        "value": 175.0,
-                        "date": "2026-07-08",
-                        "unit": "pounds",
-                    }
-                ]
-            },
+            json_data={"item": {"unit_preferences": {"weight": account_unit}}}
         ),
     )
-    result = measurements.set_weight(client, TODAY, 175.0)
-    assert result == {"day": "2026-07-08", "weight": 175.0, "unit": "pounds"}
+    saved = {"type": "Weight", "value": 80.0, "date": "2026-07-08", "unit": "kilograms"}
+    client.session.route(
+        "PUT",
+        "api/user-measurements/measurements",
+        make_response(json_data={"items": [saved]}),
+    )
+
+
+def sent_weight(client):
     method, url, kwargs = client.session.calls[-1]
-    assert "v2/measurements" in url
-    assert kwargs["json"] == {
-        "items": [{"type": "Weight", "value": 175.0, "date": "2026-07-08"}]
-    }
+    assert (method, url) == (
+        "PUT",
+        "https://www.myfitnesspal.com/api/user-measurements/measurements",
+    )
+    assert kwargs["headers"]["X-CSRF-Token"] == "csrf-1"
+    return kwargs["json"]["items"]
+
+
+def test_set_weight_sends_the_given_unit(client, make_response):
+    route_weight_put(client, make_response)
+    result = measurements.set_weight(client, TODAY, 176.4, "LBS")
+    assert result == {"day": "2026-07-08", "weight": 80.0, "unit": "kilograms"}
+    assert sent_weight(client) == [
+        {"type": "Weight", "date": "2026-07-08", "value": 176.4, "unit": "lbs"}
+    ]
+    assert not [c for c in client.session.calls if "v2/users" in c[1]]
+
+
+def test_set_weight_defaults_to_the_accounts_unit(client, make_response):
+    route_weight_put(client, make_response, account_unit="kilograms")
+    measurements.set_weight(client, TODAY, 80.0)
+    assert sent_weight(client)[0]["unit"] == "kg"
+
+
+def test_set_weight_lets_an_expired_session_reach_the_refresh(client, make_response):
+    route_weight_put(client, make_response)
+    client.session.route("GET", "v2/users/user-1", make_response(status_code=401))
+    with pytest.raises(RuntimeError, match="401") as raised:
+        measurements.set_weight(client, TODAY, 80.0)
+    assert mfp_client.is_auth_error(raised.value)
+
+
+def test_set_weight_treats_a_missing_csrf_token_as_an_auth_failure(
+    client, make_response
+):
+    route_weight_put(client, make_response)
+    client.session.route(
+        "GET", "api/auth/csrf", make_response(text="<html>Just a moment...</html>")
+    )
+    with pytest.raises(RuntimeError, match="csrf") as raised:
+        measurements.set_weight(client, TODAY, 80.0, "kg")
+    assert mfp_client.is_auth_error(raised.value)
+    assert not [c for c in client.session.calls if c[0] == "PUT"]
+
+
+def test_set_weight_falls_back_to_pounds_when_the_profile_fails(client, make_response):
+    route_weight_put(client, make_response)
+    client.session.route("GET", "v2/users/user-1", make_response(status_code=500))
+    measurements.set_weight(client, TODAY, 176.4)
+    assert sent_weight(client)[0]["unit"] == "lbs"
+
+
+def test_set_weight_logs_stone_accounts_in_pounds(client, make_response):
+    route_weight_put(client, make_response, account_unit="stones")
+    measurements.set_weight(client, TODAY, 176.4)
+    assert sent_weight(client)[0]["unit"] == "lbs"
+
+
+def test_set_weight_refuses_a_unit_it_cant_send(client, make_response):
+    route_weight_put(client, make_response)
+    with pytest.raises(ValueError, match="kg or lbs"):
+        measurements.set_weight(client, TODAY, 12.5, "st")
+    assert not [c for c in client.session.calls if c[0] == "PUT"]
 
 
 def next_data_page(items):

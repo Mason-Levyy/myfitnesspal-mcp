@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_log_weight` takes an optional `unit` (kg or lbs) for what the
+  number is in. MyFitnessPal converts it to the account's display unit.
+
+### Changed
+
+- `fitness_log_weight` without `unit` now logs a kilogram account's weight
+  in kilograms. Upgrading fixes those weights going forward; entries logged
+  before stay as they were saved, so check recent weigh-ins on a kilogram
+  account and re-log any that show the wrong value. Pound and stone accounts
+  log as before.
+
+### Fixed
+
+- `fitness_log_weight` saved every weight as pounds, so 80 on a kilogram
+  account landed as 36.3 kg: the v2 API ignores the unit. It now writes
+  through the website's own measurements route, which takes one.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added
