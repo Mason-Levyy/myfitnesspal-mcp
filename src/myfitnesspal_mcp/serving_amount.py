@@ -36,8 +36,8 @@ _HOW_TO_RECOVER = (
 )
 
 
-# One singular food entry over 2.5kg or 2.5L is almost always a quantity mistake.
-# It exists to signal worse LLMs that they may be selecting the wrong serving size.
+# A single entry over 2.5 kg or 2.5 L is almost always a model passing grams as
+# quantity (#67).
 MAX_ENTRY_BASE_AMOUNT = 2500.0
 _BASE_UNIT = {"weight": "g", "volume": "ml"}
 
@@ -136,12 +136,12 @@ def quantity_for_amount(amount: str | float, serving_label: str | None) -> float
         raise ValueError(
             f"amount {amount!r} cannot be converted: the serving is "
             f"{serving_label!r}, which is not a weight or volume. Pick a serving "
-            "measured in g, oz or ml, or pass quantity (the number of servings)."
+            "measured in g, oz or ml, or: " + _HOW_TO_RECOVER
         )
     if wanted[0] != per_serving[0]:
         raise ValueError(
             f"amount {amount!r} is a {wanted[0]} but the serving "
             f"{serving_label!r} is a {per_serving[0]}. Pick a serving measured in "
-            f"the same kind of unit, or pass quantity (the number of servings)."
+            "the same kind of unit, or: " + _HOW_TO_RECOVER
         )
     return round(wanted[1] / per_serving[1], 4)

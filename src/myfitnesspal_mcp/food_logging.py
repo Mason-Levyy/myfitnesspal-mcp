@@ -187,7 +187,6 @@ def _resolve_quantity(
     amount: str | float | None,
     default: float = 1.0,
 ) -> float:
-    check_amount_is_usable(quantity, amount)
     if amount is None:
         resolved = default if quantity is None else quantity
         check_quantity_is_plausible(resolved, food.get("serving"))
@@ -322,6 +321,7 @@ def log_from_draft(
     day: date | None = None,
     pin: bool = True,
 ) -> dict:
+    check_amount_is_usable(quantity, amount)
     body, food = _draft_choice(store, draft_id, option, serving=serving, amount=amount)
     resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
     return _log_choice(

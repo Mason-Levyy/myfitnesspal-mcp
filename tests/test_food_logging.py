@@ -545,9 +545,7 @@ def test_amount_lists_the_servings_when_none_matches(banana_details, store):
     assert _food_adds(banana_details) == []
 
 
-def test_modify_picks_the_serving_in_grams_and_keeps_the_old_entry_on_error(
-    banana_cup_first, store
-):
+def test_modify_picks_the_serving_in_grams(banana_cup_first, store):
     draft = food_logging.draft_food(banana_cup_first, store, "banana", TODAY)
     result = food_logging.modify_food(
         banana_cup_first,
@@ -682,9 +680,14 @@ def test_unresolved_query_rejects_quantity_and_amount_together(banana_details, s
 def test_modify_rejects_an_unreadable_amount_before_drafting(banana_details, store):
     with pytest.raises(ValueError, match="could not read amount"):
         food_logging.modify_food(
-            banana_details, store, TODAY, "breakfast", query="bread", amount=150
+            banana_details,
+            store,
+            TODAY,
+            "breakfast",
+            query="bread",
+            amount=150,
         )
-    assert _posts_to(banana_details, "delete") == []
+    assert _posts_to(banana_details, "food/remove") == []
 
 
 def test_modify_draft_tells_the_model_how_to_finish_with_amount(banana_details, store):
@@ -700,3 +703,19 @@ def test_modify_draft_tells_the_model_how_to_finish_with_amount(banana_details, 
     assert result["needs_choice"] is True
     assert "amount='150 g'" in result["next_step"]
     assert _posts_to(banana_details, "food/remove") == []
+
+
+def test_log_from_draft_rejects_quantity_and_amount_before_picking_a_serving(
+    banana_in_grams, store
+):
+    draft = food_logging.draft_food(banana_in_grams, store, "banana", TODAY)
+    with pytest.raises(ValueError, match="not both"):
+        food_logging.log_from_draft(
+            banana_in_grams,
+            store,
+            draft["draft_id"],
+            option=1,
+            quantity=1,
+            amount="150 ml",
+        )
+    assert _food_adds(banana_in_grams) == []

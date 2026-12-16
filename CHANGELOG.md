@@ -13,12 +13,12 @@ All notable changes to this project are documented here. The format follows
   of a "100 g" serving logs quantity 1.5 instead of 150. It works with
   servings measured in g, kg, oz, lb, ml, l, cup, tbsp, tsp or fl oz,
   replaces `quantity` (passing both is an error), and fails before anything
-  is logged or removed when the serving cannot be converted. With `draft_id`
-  + `option` and no `serving`, the first serving in the same kind of unit is
-  chosen; the error lists the servings when none matches. A bare number such
-  as `150` is rejected with a message asking for a unit, and so is an
-  `amount` passed with `quantity`, both before any search or draft.
-  Omitting `amount` changes nothing.
+  is logged or removed when the serving cannot be converted. With
+  `draft_id` and `option` but no `serving`, the first serving in the same
+  kind of unit is chosen; the error lists the servings when none matches. A
+  bare number such as `150` is rejected with a message asking for a unit,
+  and so is an `amount` passed with `quantity`, both before any search or
+  draft. Omitting `amount` changes nothing.
 - Food log results include `total`, the quantity times the serving (for
   example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
   serving when the quantity is not 1, so a model can see what is about to be
@@ -35,6 +35,11 @@ All notable changes to this project are documented here. The format follows
   purpose, pass it as `amount` (e.g. `"6 kg"`), which is not limited. Logging
   with `food_id` + `weight_id` is not checked, because the serving is not
   known there.
+- The `fitness_search_food` description no longer offers its `food_id` +
+  `weight_id` for logging any amount: it says they are the first serving's,
+  and that a weight or volume such as `"150 g"` should be logged through
+  `fitness_draft_food` with `amount`. Models may now draft instead of logging
+  search results directly.
 
 ## [0.6.0] - 2026-12-04
 
