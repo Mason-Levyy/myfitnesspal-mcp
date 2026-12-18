@@ -15,6 +15,7 @@ from .entry_matching import (
 )
 from .mfp_client import is_auth_error
 from .mfp_web import api_headers, api_url, get_with_retry, json_headers, site_url
+from .serving_amount import check_amount_is_usable, serving_index_for_amount
 
 logger = logging.getLogger(__name__)
 
@@ -305,10 +306,15 @@ def pick(items: list[dict], name: str) -> dict:
     )
 
 
-def chosen_serving(item: dict, serving: str | None) -> dict:
+def chosen_serving(
+    item: dict, serving: str | None, amount: str | float | None = None
+) -> dict:
     options = item["servings"]
     if serving is None:
-        return options[0]
+        if amount is None:
+            return options[0]
+        labels = [option["serving"] for option in options]
+        return options[serving_index_for_amount(amount, labels) or 0]
     found = matching(options, serving, "serving")
     if len(found) == 1:
         return found[0]
@@ -324,19 +330,22 @@ def log_custom(
     name: str,
     *,
     kind: str = "all",
-    quantity: float = 1.0,
+    quantity: float | None = None,
+    amount: str | float | None = None,
     serving: str | None = None,
 ) -> dict:
-    if quantity <= 0:
+    if quantity is not None and quantity <= 0:
         raise ValueError(f"quantity must be above 0, not {quantity}")
+    check_amount_is_usable(quantity, amount)
     rows = [row for plural in kinds(kind) for row in tab_rows(client, plural)]
     item = pick(rows, name)
-    chosen = chosen_serving(item, serving)
+    chosen = chosen_serving(item, serving, amount)
     food = {
         "food_id": item["food_id"],
         "weight_id": chosen["weight_id"],
         "name": item["name"],
         "serving": chosen["serving"],
     }
-    result = food_logging.log_exact(client, food, day, meal, quantity=quantity)
+    resolved = food_logging.resolve_quantity(food, quantity, amount)
+    result = food_logging.log_exact(client, food, day, meal, quantity=resolved)
     return {**result, "kind": item["kind"]}

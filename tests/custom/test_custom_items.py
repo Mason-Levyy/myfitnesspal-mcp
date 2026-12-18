@@ -357,6 +357,43 @@ def test_log_custom_refuses_a_quantity_that_is_not_positive(library):
     assert not [c for c in library.session.calls if c[0] == "POST"]
 
 
+def test_log_custom_refuses_grams_passed_as_quantity(library):
+    with pytest.raises(ValueError, match="pass amount='150 g'"):
+        custom_items.log_custom(
+            library,
+            TODAY,
+            "lunch",
+            "Corner Cafe - Veggie Bowl",
+            quantity=150,
+            serving="100 g",
+        )
+    assert not food_adds(library)
+
+
+def test_log_custom_converts_an_amount_with_the_serving_it_fits(library):
+    result = custom_items.log_custom(
+        library, TODAY, "lunch", "Corner Cafe - Veggie Bowl", amount="150 g"
+    )
+    data = food_adds(library)[-1][2]["data"]
+    assert data["food_entry[weight_id]"] == "7012"
+    assert data["food_entry[quantity]"] == "1.5"
+    assert result["total"] == "150 g"
+
+
+def test_log_custom_refuses_an_amount_no_serving_can_measure(library):
+    with pytest.raises(ValueError, match="none of this food's servings"):
+        custom_items.log_custom(library, TODAY, "lunch", "Turkey Chili", amount="150 g")
+    assert not food_adds(library)
+
+
+def test_log_custom_refuses_quantity_with_amount_before_any_request(library):
+    with pytest.raises(ValueError, match="not both"):
+        custom_items.log_custom(
+            library, TODAY, "lunch", "Turkey Chili", quantity=2, amount="150 g"
+        )
+    assert not library.session.calls
+
+
 def test_no_such_item_never_triggers_a_session_refresh():
     assert not mfp_client.is_auth_error(
         custom_items.NoSuchItem("nothing matches 'session smoothie'")

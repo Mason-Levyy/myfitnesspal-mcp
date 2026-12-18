@@ -26,7 +26,8 @@ All notable changes to this project are documented here. The format follows
 - `fitness_list_custom` lists your custom foods, saved meals and recipes
   with their ids, servings and nutrition, and `fitness_log_custom` logs one
   by name (a saved meal logs as its ingredients). None of these show up in
-  food search.
+  food search. `fitness_log_custom` takes `amount` and checks `quantity` the
+  same way as `fitness_log_food`.
 
 ### Changed
 

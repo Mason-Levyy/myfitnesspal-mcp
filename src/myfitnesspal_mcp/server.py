@@ -396,10 +396,11 @@ async def fitness_list_custom(
 async def fitness_log_custom(
     name: str,
     meal: str = food_logging.DEFAULT_MEAL,
-    quantity: float = 1.0,
+    quantity: float | None = None,
     serving: str | None = None,
     kind: str = "all",
     date: str | None = None,
+    amount: str | float | None = None,
     ctx: Context = None,
 ) -> dict:
     """Log one of your custom foods, saved meals or recipes by name.
@@ -407,8 +408,11 @@ async def fitness_log_custom(
     name: the item's name as fitness_list_custom shows it (a unique part of it
     works). A saved meal is logged as its ingredients. serving: one of the
     item's servings by name (default: its first). quantity: how many
-    servings, above 0. kind: all | food | meal | recipe (plural forms also
-    work), to narrow the name match.
+    servings, above 0 (default 1), never grams or ml: for a weight or volume
+    pass amount="150 g" instead, which uses the first serving measured in the
+    same kind of unit unless you name one. A quantity that makes the entry
+    more than 2.5 kg or 2.5 L is refused. kind: all | food | meal | recipe
+    (plural forms also work), to narrow the name match.
     meal: breakfast|lunch|dinner|snacks (default breakfast) or any meal name
     on the account. date: YYYY-MM-DD (default: today).
     `added_entries` lists the diary entries MyFitnessPal actually added.
@@ -417,7 +421,14 @@ async def fitness_log_custom(
 
     def op(store, client):
         return custom_items.log_custom(
-            client, day, meal, name, kind=kind, quantity=quantity, serving=serving
+            client,
+            day,
+            meal,
+            name,
+            kind=kind,
+            quantity=quantity,
+            amount=amount,
+            serving=serving,
         )
 
     result = await add_with_session(ctx, op)
