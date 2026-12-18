@@ -305,6 +305,23 @@ def test_create_recipe_prefers_an_exact_serving(recipe_api):
     assert line["servings"] == 1
 
 
+def test_create_recipe_tells_servings_in_the_same_unit_apart(recipe_api, make_response):
+    sizes = [
+        {"value": value, "unit": "gram", "nutrition_multiplier": value / 100}
+        for value in (1.0, 100.0)
+    ]
+    food = {"item": {**BANANA_FOOD["item"], "serving_sizes": sizes}}
+    recipe_api.session.route("GET", "v2/foods/999", make_response(json_data=food))
+    with pytest.raises(custom_writes.InvalidItem, match="several.*1 gram; 100 gram"):
+        custom_writes.create_recipe(
+            recipe_api, "Bread", 1, [{"external_id": "999", "serving": "gram"}]
+        )
+    custom_writes.create_recipe(
+        recipe_api, "Bread", 1, [{"external_id": "999", "serving": "100 gram"}]
+    )
+    assert recipe_lines(recipe_api)["ingredients"][0]["serving_size"] == sizes[1]
+
+
 def test_create_recipe_needs_a_serving_when_a_food_has_several(recipe_api):
     with pytest.raises(custom_writes.InvalidItem, match="1 medium; 1 cup, sliced"):
         custom_writes.create_recipe(recipe_api, "Bread", 1, [{"external_id": "999"}])

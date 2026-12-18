@@ -474,8 +474,9 @@ async def fitness_create_custom(
     kind=recipe: servings is how many servings it makes; ingredients is
     [{external_id, quantity, serving}], one per ingredient. external_id comes
     from a fitness_search_food candidate; serving names one of that food's
-    serving sizes (e.g. "cup"; required when it has several) and quantity is
-    how many of it go in (default 1). MyFitnessPal computes the nutrition.
+    serving sizes (e.g. "cup" or "100 gram"; required when it has several)
+    and quantity is how many of it go in (default 1). MyFitnessPal computes
+    the nutrition.
     """
     day = parse_day(date)
 

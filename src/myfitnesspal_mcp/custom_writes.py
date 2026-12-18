@@ -180,7 +180,10 @@ def create_meal(client, title: str, day: date, meal: str) -> dict:
 
 
 def _ingredient_serving(external_id: str, sizes: list[dict], wanted) -> dict:
-    choices = "; ".join(f"{size['value']:g} {size['unit']}" for size in sizes)
+    labelled = [
+        {**size, "label": f"{size['value']:g} {size['unit']}"} for size in sizes
+    ]
+    choices = "; ".join(size["label"] for size in labelled)
     if not wanted:
         if len(sizes) == 1:
             return sizes[0]
@@ -188,7 +191,9 @@ def _ingredient_serving(external_id: str, sizes: list[dict], wanted) -> dict:
             f"food {external_id} has several serving sizes; name one as "
             f"`serving`: {choices}"
         )
-    found = matching(sizes, str(wanted), "unit")
+    found = matching(labelled, str(wanted), "unit")
+    if len(found) != 1:
+        found = matching(labelled, str(wanted), "label") or found
     if len(found) == 1:
         return found[0]
     problem = "matches several servings" if found else "matches no serving"
