@@ -40,6 +40,15 @@ All notable changes to this project are documented here. The format follows
   and that a weight or volume such as `"150 g"` should be logged through
   `fitness_draft_food` with `amount`. Models may now draft instead of logging
   search results directly.
+- The read-only tools now declare `destructiveHint: false` alongside
+  `readOnlyHint: true`: `fitness_get_day`, `fitness_search_food`,
+  `fitness_draft_food`, `fitness_list_food_pins`, `fitness_get_exercise`,
+  `fitness_get_exercise_entries`, `fitness_get_note`, `fitness_get_trends`
+  and `fitness_bulk_export`. The MCP spec ignores `destructiveHint` on
+  read-only tools, but Gemini's connected apps listed them under
+  "Write / delete" without it. In clients that group tools by annotations,
+  these tools may move groups after upgrading, and some per-tool permissions
+  may reset to "Always ask" and need setting back to Allow.
 
 ## [0.6.0] - 2026-12-04
 
