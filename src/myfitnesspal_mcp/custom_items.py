@@ -165,7 +165,9 @@ KINDS = {
         "my_foods",
         _food_details,
         {"id": None, "nutrition": None},
-        frozenset({"nutrition", "brand", "serving_size", "serving_unit"}),
+        frozenset(
+            {"nutrition", "brand", "serving_size", "serving_unit", "serving_amount"}
+        ),
     ),
     "meals": Kind(
         "meal",

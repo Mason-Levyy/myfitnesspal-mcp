@@ -450,6 +450,7 @@ async def fitness_create_custom(
     brand: str | None = None,
     serving_size: float | None = None,
     serving_unit: str | None = None,
+    serving_amount: str | None = None,
     servings: float | None = None,
     ingredients: list[dict] | None = None,
     meal: str | None = None,
@@ -464,7 +465,9 @@ async def fitness_create_custom(
     kind=food: nutrition {calories, protein, carbs, fat, and optionally fiber,
     sugar, sodium, saturated_fat} in grams (sodium in mg) for one serving of
     serving_size x serving_unit (default 1 x "serving", e.g. 1 x "bar").
-    brand is optional.
+    brand is optional. serving_amount is optional: what one serving weighs or
+    holds (e.g. "40 g" or "250 ml"), saved as a second serving size so the
+    food can also be logged by weight or volume.
     kind=meal: saves what is logged in `meal` (breakfast|lunch|dinner|snacks
     or any meal name on the account) on `date` (YYYY-MM-DD, default today),
     like the website's "Remember Meal". Log the foods first.
@@ -486,6 +489,7 @@ async def fitness_create_custom(
             brand=brand,
             serving_size=serving_size,
             serving_unit=serving_unit,
+            serving_amount=serving_amount,
             servings=servings,
             ingredients=ingredients,
             meal=meal,

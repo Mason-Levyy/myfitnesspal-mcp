@@ -31,6 +31,8 @@ All notable changes to this project are documented here. The format follows
 - `fitness_create_custom` creates a private custom food, a saved meal (from
   what is logged in one meal of a day, like the website's "Remember Meal"),
   or a recipe. It refuses a name already used by an item of the same kind.
+  A custom food can take `serving_amount` (such as `"40 g"`), saved as a
+  second serving size so the food can also be logged by weight or volume.
 - `fitness_search_food` candidates include `external_id`, which
   `fitness_create_custom` takes for each recipe ingredient.
 

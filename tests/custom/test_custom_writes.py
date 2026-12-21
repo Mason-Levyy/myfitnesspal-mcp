@@ -130,6 +130,31 @@ def test_create_food_refuses_a_zero_or_non_numeric_serving_size(client):
     assert not client.session.calls
 
 
+def test_create_food_adds_a_weight_or_volume_serving(food_api):
+    create(
+        food_api,
+        "food",
+        "Oat bar",
+        nutrition=OAT_BAR_NUTRITION,
+        serving_unit="bar",
+        serving_amount="40 grams",
+    )
+    item = json.loads(posts(food_api, "v2/foods")[-1][2]["data"])["items"][0]
+    assert item["serving_sizes"] == [
+        {"value": 1, "unit": "bar", "nutrition_multiplier": 1},
+        {"value": 40, "unit": "g", "nutrition_multiplier": 1},
+    ]
+
+
+@pytest.mark.parametrize("amount", ["40", "a handful", "0 g", 40])
+def test_create_food_refuses_an_unreadable_serving_amount(client, amount):
+    with pytest.raises(ValueError, match="could not read serving_amount"):
+        create(
+            client, "food", "Bar", nutrition=OAT_BAR_NUTRITION, serving_amount=amount
+        )
+    assert client.session.calls == []
+
+
 def test_create_food_rejects_missing_negative_or_unknown_values(client):
     macros = {"calories": 1, "protein": 0, "carbs": 0, "fat": 0}
     with pytest.raises(ValueError, match="name is required"):
@@ -373,8 +398,14 @@ def test_create_custom_tool_passes_its_arguments(food_api, monkeypatch):
     monkeypatch.setattr(server.mfp_client, "get_client", lambda: client)
     result = asyncio.run(
         server.fitness_create_custom(
-            kind="food", name="Oat bar", nutrition=OAT_BAR_NUTRITION, serving_unit="bar"
+            kind="food",
+            name="Oat bar",
+            nutrition=OAT_BAR_NUTRITION,
+            serving_unit="bar",
+            serving_amount="40 g",
         )
     )
     assert result["ok"] is True
     assert result["name"] == "Home - Oat bar"
+    item = json.loads(posts(client, "v2/foods")[-1][2]["data"])["items"][0]
+    assert [size["unit"] for size in item["serving_sizes"]] == ["bar", "g"]

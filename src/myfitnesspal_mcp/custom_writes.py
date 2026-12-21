@@ -24,6 +24,7 @@ from .mfp_web import (
     require_status,
     site_url,
 )
+from .serving_amount import measure
 
 OPTIONAL_NUTRIENTS = ("fiber", "sugar", "sodium", "saturated_fat")
 
@@ -36,14 +37,28 @@ def _positive(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
 
 
+def _serving_measure(serving_amount) -> list[tuple[float, str]]:
+    if serving_amount is None:
+        return []
+    measured = measure(serving_amount) if isinstance(serving_amount, str) else None
+    if measured is None:
+        raise ValueError(
+            f"could not read serving_amount {serving_amount!r}: it is the weight or "
+            "volume of one serving, a positive number and a unit, like '40 g' or "
+            "'250 ml'"
+        )
+    return [measured]
+
+
 def _food_item(
-    name: str, nutrition: dict, brand: str | None, serving_size: float, unit: str
+    name: str, nutrition: dict, brand: str | None, sizes: list[tuple[float, str]]
 ) -> dict:
     item = {
         "description": name,
         "public": False,
         "serving_sizes": [
-            {"value": serving_size, "unit": unit, "nutrition_multiplier": 1}
+            {"value": value, "unit": unit, "nutrition_multiplier": 1}
+            for value, unit in sizes
         ],
         "nutritional_contents": nutrition,
     }
@@ -80,14 +95,14 @@ def create_food(
     brand: str | None = None,
     serving_size: float = 1,
     serving_unit: str = "serving",
+    serving_amount: str | None = None,
 ) -> dict:
     unit = collapse_whitespace(serving_unit or "")
     if not _positive(serving_size) or not unit:
         raise ValueError("serving_size must be above zero and serving_unit set")
+    sizes = [(serving_size, unit), *_serving_measure(serving_amount)]
     brand_name = collapse_whitespace(brand or "")
-    item = _food_item(
-        name, _food_nutrition(nutrition), brand_name or None, serving_size, unit
-    )
+    item = _food_item(name, _food_nutrition(nutrition), brand_name or None, sizes)
     shown = f"{brand_name} - {name}" if brand_name else name
     taken = [
         existing
@@ -267,7 +282,7 @@ def create_custom(client, kind: str, name: str, *, day: date, **fields) -> dict:
     if plural == "foods":
         sizes = {
             key: fields[key]
-            for key in ("serving_size", "serving_unit")
+            for key in ("serving_size", "serving_unit", "serving_amount")
             if fields.get(key) is not None
         }
         made = create_food(

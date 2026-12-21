@@ -42,16 +42,21 @@ MAX_ENTRY_BASE_AMOUNT = 2500.0
 _BASE_UNIT = {"weight": "g", "volume": "ml"}
 
 
-def _parse(text: str) -> tuple[str, float, str] | None:
+def measure(text: str) -> tuple[float, str] | None:
     match = _MEASURE.fullmatch(text.strip().lower())
-    if match is None:
+    unit = _UNITS.get(match.group(2)) if match else None
+    if unit is None or float(match.group(1)) <= 0:
         return None
-    unit = _UNITS.get(match.group(2))
-    if unit is None:
+    return float(match.group(1)), unit[2]
+
+
+def _parse(text: str) -> tuple[str, float, str] | None:
+    measured = measure(text)
+    if measured is None:
         return None
-    dimension, factor, canonical = unit
-    base_amount = float(match.group(1)) * factor
-    return (dimension, base_amount, canonical) if base_amount > 0 else None
+    value, canonical = measured
+    dimension, factor, _ = _UNITS[canonical]
+    return dimension, value * factor, canonical
 
 
 def _as_text(amount: str | float) -> str:
