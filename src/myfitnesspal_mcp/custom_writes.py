@@ -1,21 +1,14 @@
-import json
 from datetime import date
 
 from . import diary
-from .custom_items import (
-    KINDS,
-    MACRO_KEYS,
-    all_recipes,
-    nutrition_per,
-    saved_meals,
-    single_kind,
-)
+from .custom_items import KINDS, MACRO_KEYS, nutrition_per, shown_name, single_kind
 from .entry_matching import (
     DiaryLookupError,
     collapse_whitespace,
     find_entries,
     matching,
 )
+from .food_search import serving_label
 from .mfp_web import (
     ORIGIN,
     api_url,
@@ -33,8 +26,19 @@ class InvalidItem(DiaryLookupError):
     pass
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _positive(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+    return _number(value) and value > 0
+
+
+def _existing(client, plural: str, title: str) -> tuple[str, dict] | None:
+    for name, details in KINDS[plural].read_details(client):
+        if name.lower() == title.lower():
+            return name, details
+    return None
 
 
 def _serving_measure(serving_amount) -> list[tuple[float, str]]:
@@ -76,8 +80,13 @@ def _food_nutrition(nutrition: dict | None) -> dict:
             f"{', '.join(MACRO_KEYS + OPTIONAL_NUTRIENTS)}"
         )
     for key in MACRO_KEYS:
-        if given.get(key) is None or given[key] < 0:
+        if given.get(key) is None:
             raise ValueError(f"nutrition.{key} is required and must be zero or more")
+    for key, value in given.items():
+        if value is not None and (not _number(value) or value < 0):
+            raise ValueError(
+                f"nutrition.{key} must be a number, zero or more, not {value!r}"
+            )
     return {
         "energy": {"unit": "calories", "value": given["calories"]},
         "protein": given["protein"],
@@ -103,35 +112,19 @@ def create_food(
     sizes = [(serving_size, unit), *_serving_measure(serving_amount)]
     brand_name = collapse_whitespace(brand or "")
     item = _food_item(name, _food_nutrition(nutrition), brand_name or None, sizes)
-    shown = f"{brand_name} - {name}" if brand_name else name
-    taken = [
-        existing
-        for existing, _ in KINDS["foods"].read_details(client)
-        if existing.lower() == shown.lower()
-    ]
+    taken = _existing(client, "foods", shown_name(item))
     if taken:
         raise InvalidItem(f"a custom food named {taken[0]!r} already exists")
     resp = client.session.post(
-        api_url(client, "foods"),
-        data=json.dumps({"items": [item]}),
-        headers=json_headers(client),
+        api_url(client, "foods"), json={"items": [item]}, headers=json_headers(client)
     )
     require_status(resp, "/v2/foods", (200, 201))
     made = resp.json()["items"][0]
-    made_brand = collapse_whitespace(made.get("brand_name") or "")
-    made_name = collapse_whitespace(made.get("description") or "")
     return {
         "id": made.get("id"),
         "version": made.get("version"),
-        "name": f"{made_brand} - {made_name}" if made_brand else made_name,
+        "name": shown_name(made),
     }
-
-
-def _saved_meal_named(client, title: str) -> dict | None:
-    for meal in saved_meals(client):
-        if collapse_whitespace(meal.get("description") or "").lower() == title.lower():
-            return meal
-    return None
 
 
 def _meal_form_fields(client, page_url: str) -> dict:
@@ -146,8 +139,9 @@ def _meal_form_fields(client, page_url: str) -> dict:
 
 
 def create_meal(client, title: str, day: date, meal: str) -> dict:
-    if _saved_meal_named(client, title):
-        raise InvalidItem(f"a saved meal named {title!r} already exists")
+    taken = _existing(client, "meals", title)
+    if taken:
+        raise InvalidItem(f"a saved meal named {taken[0]!r} already exists")
     doc, _ = diary.diary_page(client, day)
     meal_id, header = diary.resolve_meal(doc, meal)
     if not find_entries(diary.diary_entries(doc), "", header):
@@ -166,23 +160,19 @@ def create_meal(client, title: str, day: date, meal: str) -> dict:
         allow_redirects=False,
     )
     require_status(resp, "/meal/create", (200, 201, 302, 303))
-    saved = _saved_meal_named(client, title)
+    saved = _existing(client, "meals", title)
     if saved is None:
         raise InvalidItem(f"MyFitnessPal did not save the meal {title!r}")
+    name, details = saved
     return {
-        "meal_id": saved.get("meal_id"),
-        "name": title,
-        "ingredients": [
-            collapse_whitespace(food.get("description") or "")
-            for food in saved.get("foods") or []
-        ],
+        "meal_id": details["meal_id"],
+        "name": name,
+        "ingredients": [food["name"] for food in details["ingredients"]],
     }
 
 
 def _ingredient_serving(external_id: str, sizes: list[dict], wanted) -> dict:
-    labelled = [
-        {**size, "label": f"{size['value']:g} {size['unit']}"} for size in sizes
-    ]
+    labelled = [{**size, "label": serving_label(size)} for size in sizes]
     choices = "; ".join(size["label"] for size in labelled)
     if not wanted:
         if len(sizes) == 1:
@@ -214,8 +204,7 @@ def _recipe_line(client, ingredient: dict) -> dict:
             f"ingredient {external_id} quantity must be above 0, not {quantity!r}"
         )
     resp = client.session.get(
-        api_url(client, f"foods/{external_id}"),
-        params=[("fields[]", "serving_sizes"), ("fields[]", "nutritional_contents")],
+        api_url(client, f"foods/{external_id}", fields=("serving_sizes",)),
         headers=json_headers(client),
     )
     if resp.status_code in (400, 404):
@@ -247,17 +236,13 @@ def create_recipe(
         raise ValueError("servings must be above zero")
     if not ingredients:
         raise ValueError("a recipe needs at least one ingredient")
-    if any(
-        collapse_whitespace(recipe.get("name") or "").lower() == title.lower()
-        for recipe in all_recipes(client)
-    ):
-        raise InvalidItem(f"a recipe named {title!r} already exists")
+    taken = _existing(client, "recipes", title)
+    if taken:
+        raise InvalidItem(f"a recipe named {taken[0]!r} already exists")
     lines = [_recipe_line(client, ingredient) for ingredient in ingredients]
     item = {"name": title, "servings": servings, "public": False, "ingredients": lines}
     resp = client.session.post(
-        api_url(client, "recipes"),
-        data=json.dumps({"items": [item]}),
-        headers=json_headers(client),
+        api_url(client, "recipes"), json={"items": [item]}, headers=json_headers(client)
     )
     require_status(resp, "/v2/recipes", (200, 201))
     made = resp.json()["items"][0]

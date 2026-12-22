@@ -27,7 +27,7 @@ MACRO_KEYS = ("calories", "protein", "carbs", "fat")
 NARROW_HINT = " (narrow with fitness_list_custom query=)"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Kind:
     singular: str
     tab: str
@@ -96,15 +96,18 @@ def nutrition_per(contents: dict, divisor: float = 1.0) -> dict:
     }
 
 
+def shown_name(food: dict) -> str:
+    brand = collapse_whitespace(food.get("brand_name") or "")
+    name = collapse_whitespace(food.get("description") or "")
+    return f"{brand} - {name}" if brand else name
+
+
 def _food_details(client) -> list[tuple[str, dict]]:
     details = []
     for food in _users_mine(client, "foods", {"search": ""}):
-        brand = collapse_whitespace(food.get("brand_name") or "")
-        name = collapse_whitespace(food.get("description") or "")
-        shown = f"{brand} - {name}" if brand else name
         details.append(
             (
-                shown,
+                shown_name(food),
                 {
                     "id": food.get("id"),
                     "nutrition": nutrition_per(food.get("nutritional_contents") or {}),
@@ -161,27 +164,27 @@ def _recipe_details(client) -> list[tuple[str, dict]]:
 
 KINDS = {
     "foods": Kind(
-        "food",
-        "my_foods",
-        _food_details,
-        {"id": None, "nutrition": None},
-        frozenset(
+        singular="food",
+        tab="my_foods",
+        read_details=_food_details,
+        empty_details={"id": None, "nutrition": None},
+        create_fields=frozenset(
             {"nutrition", "brand", "serving_size", "serving_unit", "serving_amount"}
         ),
     ),
     "meals": Kind(
-        "meal",
-        "meals",
-        _meal_details,
-        {"meal_id": None, "ingredients": None, "nutrition": None},
-        frozenset({"meal", "date"}),
+        singular="meal",
+        tab="meals",
+        read_details=_meal_details,
+        empty_details={"meal_id": None, "ingredients": None, "nutrition": None},
+        create_fields=frozenset({"meal", "date"}),
     ),
     "recipes": Kind(
-        "recipe",
-        "recipes",
-        _recipe_details,
-        {"recipe_id": None, "recipe_servings": None, "nutrition": None},
-        frozenset({"servings", "ingredients"}),
+        singular="recipe",
+        tab="recipes",
+        read_details=_recipe_details,
+        empty_details={"recipe_id": None, "recipe_servings": None, "nutrition": None},
+        create_fields=frozenset({"servings", "ingredients"}),
     ),
 }
 

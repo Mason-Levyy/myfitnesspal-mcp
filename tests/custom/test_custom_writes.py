@@ -1,6 +1,5 @@
 import asyncio
 import datetime
-import json
 from pathlib import Path
 
 import pytest
@@ -83,7 +82,7 @@ def test_create_food_posts_a_private_v2_food(food_api):
     }
     _, url, kwargs = posts(client, "v2/foods")[-1]
     assert url == "https://api.myfitnesspal.com/v2/foods"
-    item = json.loads(kwargs["data"])["items"][0]
+    item = kwargs["json"]["items"][0]
     assert item["public"] is False
     assert item["brand_name"] == "Home"
     assert item["serving_sizes"] == [
@@ -139,7 +138,7 @@ def test_create_food_adds_a_weight_or_volume_serving(food_api):
         serving_unit="bar",
         serving_amount="40 grams",
     )
-    item = json.loads(posts(food_api, "v2/foods")[-1][2]["data"])["items"][0]
+    item = posts(food_api, "v2/foods")[-1][2]["json"]["items"][0]
     assert item["serving_sizes"] == [
         {"value": 1, "unit": "bar", "nutrition_multiplier": 1},
         {"value": 40, "unit": "g", "nutrition_multiplier": 1},
@@ -165,6 +164,17 @@ def test_create_food_rejects_missing_negative_or_unknown_values(client):
         create(client, "food", "Bar", nutrition={"calories": 1})
     with pytest.raises(ValueError, match="unknown nutrition keys"):
         create(client, "food", "Bar", nutrition={**macros, "kcal": 1})
+    assert not client.session.calls
+
+
+@pytest.mark.parametrize(
+    "bad", [{"calories": "200"}, {"fiber": "4"}, {"sodium": -1}, {"fat": True}]
+)
+def test_create_food_names_a_nutrient_that_is_not_a_number(client, bad):
+    macros = {"calories": 200, "protein": 9, "carbs": 30, "fat": 7}
+    key = next(iter(bad))
+    with pytest.raises(ValueError, match=f"nutrition.{key} must be a number"):
+        create(client, "food", "Bar", nutrition={**macros, **bad})
     assert not client.session.calls
 
 
@@ -265,7 +275,7 @@ def recipe_api(client, make_response):
 
 def recipe_lines(client):
     _, _, kwargs = posts(client, "v2/recipes")[-1]
-    return json.loads(kwargs["data"])["items"][0]
+    return kwargs["json"]["items"][0]
 
 
 def test_create_recipe_uses_named_servings(recipe_api):
@@ -424,5 +434,5 @@ def test_create_custom_tool_passes_its_arguments(food_api, monkeypatch):
     )
     assert result["ok"] is True
     assert result["name"] == "Home - Oat bar"
-    item = json.loads(posts(client, "v2/foods")[-1][2]["data"])["items"][0]
+    item = posts(client, "v2/foods")[-1][2]["json"]["items"][0]
     assert [size["unit"] for size in item["serving_sizes"]] == ["bar", "g"]
