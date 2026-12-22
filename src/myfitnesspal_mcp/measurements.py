@@ -1,67 +1,52 @@
 import json
-import logging
 from datetime import date
 
 from lxml import html as lh
 
 from .diary_tables import parse_number
-from .mfp_client import is_auth_error
-from .mfp_web import (
-    api_url,
-    get_document,
-    get_json,
-    require_status,
-    site_json_headers,
-    site_url,
-)
+from .mfp_client import fetch_profile, is_auth_error
+from .mfp_web import get_document, require_status, site_json_headers, site_url
+from .serving_amount import convert_weight, weight_unit
 
-logger = logging.getLogger(__name__)
-
-# The measurements route takes only "kg" or "lbs"; these are the spellings
-# callers and the profile's unit_preferences use for them.
-WEIGHT_UNITS = {
-    "kg": "kg",
-    "kgs": "kg",
-    "kilograms": "kg",
-    "lb": "lbs",
-    "lbs": "lbs",
-    "pounds": "lbs",
-}
+# The measurements route only accepts kg and lbs.
+SENT_WEIGHT_UNIT = {"g": "kg", "kg": "kg", "oz": "lbs", "lb": "lbs"}
+ACCOUNT_WEIGHT_UNIT = {"kilograms": "kg", "pounds": "lbs", "stones": "lbs"}
 
 
 def account_weight_unit(client) -> str:
-    """Anything but a readable kilogram preference (pounds, stones, or a
-    profile that 500s, as it does for some accounts) gets pounds: what the v2
-    API assumed for every weight, so those calls keep logging what they did."""
-    url = api_url(client, f"users/{client.user_id}", fields=("unit_preferences",))
+    """Raises when the profile can't be read (it 500s for some accounts),
+    because guessing wrong would save 80 kg as 36.3 kg."""
     try:
-        shown = get_json(client, url)["item"]["unit_preferences"]["weight"]
+        profile = fetch_profile(client, ("unit_preferences",))
+        return ACCOUNT_WEIGHT_UNIT[profile["unit_preferences"]["weight"]]
     except Exception as exc:
         if is_auth_error(exc):
             raise
-        logger.warning("couldn't read the weight unit, logging in lbs: %s", exc)
-        return "lbs"
-    return "kg" if WEIGHT_UNITS.get(shown) == "kg" else "lbs"
+        raise ValueError(
+            "couldn't read the account's weight unit, so nothing was logged; "
+            "pass unit (g, kg, oz or lb)"
+        ) from exc
 
 
-def weight_unit(client, unit: str | None) -> str:
+def weight_to_send(client, value: float, unit: str | None) -> tuple[float, str]:
     if unit is None:
-        return account_weight_unit(client)
-    wanted = WEIGHT_UNITS.get(unit.strip().lower())
-    if wanted is None:
-        raise ValueError(f"unit must be kg or lbs, not {unit!r}")
-    return wanted
+        return value, account_weight_unit(client)
+    canonical = weight_unit(unit)
+    if canonical is None:
+        raise ValueError(f"unit must be g, kg, oz or lb, not {unit!r}")
+    sent_unit = SENT_WEIGHT_UNIT[canonical]
+    return convert_weight(value, canonical, sent_unit), sent_unit
 
 
 def set_weight(client, day: date, value: float, unit: str | None = None) -> dict:
-    """The v2 API's POST /measurements ignores `unit` and reads every value as
-    pounds (80 on a kilogram account is saved as 36.3 kg). The website's own
-    route takes the unit and converts to the account's display unit."""
+    """Uses the website's route because the v2 API ignores `unit` and saves
+    everything as pounds."""
+    sent_value, sent_unit = weight_to_send(client, value, unit)
     item = {
         "type": "Weight",
         "date": day.isoformat(),
-        "value": value,
-        "unit": weight_unit(client, unit),
+        "value": sent_value,
+        "unit": sent_unit,
     }
     resp = client.session.put(
         site_url(client, "api/user-measurements/measurements"),

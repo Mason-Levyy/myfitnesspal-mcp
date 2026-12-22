@@ -77,23 +77,57 @@ def test_set_weight_treats_a_missing_csrf_token_as_an_auth_failure(
     assert not [c for c in client.session.calls if c[0] == "PUT"]
 
 
-def test_set_weight_falls_back_to_pounds_when_the_profile_fails(client, make_response):
+@pytest.mark.parametrize(
+    "profile",
+    [
+        {"status_code": 500},
+        {"json_data": {"item": {}}},
+        {"json_data": {"item": {"unit_preferences": None}}},
+        {"json_data": {"item": {"unit_preferences": {"weight": None}}}},
+    ],
+)
+def test_set_weight_asks_for_a_unit_when_the_profile_is_unreadable(
+    client, make_response, profile
+):
     route_weight_put(client, make_response)
-    client.session.route("GET", "v2/users/user-1", make_response(status_code=500))
+    client.session.route("GET", "v2/users/user-1", make_response(**profile))
+    with pytest.raises(ValueError, match="nothing was logged; pass unit"):
+        measurements.set_weight(client, TODAY, 80.0)
+    assert not [c for c in client.session.calls if c[0] == "PUT"]
+
+
+@pytest.mark.parametrize("account_unit", ["pounds", "stones"])
+def test_set_weight_logs_pound_and_stone_accounts_in_pounds(
+    client, make_response, account_unit
+):
+    route_weight_put(client, make_response, account_unit=account_unit)
     measurements.set_weight(client, TODAY, 176.4)
     assert sent_weight(client)[0]["unit"] == "lbs"
 
 
-def test_set_weight_logs_stone_accounts_in_pounds(client, make_response):
-    route_weight_put(client, make_response, account_unit="stones")
-    measurements.set_weight(client, TODAY, 176.4)
-    assert sent_weight(client)[0]["unit"] == "lbs"
-
-
-def test_set_weight_refuses_a_unit_it_cant_send(client, make_response):
+@pytest.mark.parametrize(
+    ("value", "unit", "sent"),
+    [
+        (80000, "g", (80.0, "kg")),
+        (80, "Kilograms", (80.0, "kg")),
+        (2822.4, "oz", (176.4, "lbs")),
+        (176.4, "pounds", (176.4, "lbs")),
+    ],
+)
+def test_set_weight_sends_metric_as_kg_and_imperial_as_lbs(
+    client, make_response, value, unit, sent
+):
     route_weight_put(client, make_response)
-    with pytest.raises(ValueError, match="kg or lbs"):
-        measurements.set_weight(client, TODAY, 12.5, "st")
+    measurements.set_weight(client, TODAY, value, unit)
+    item = sent_weight(client)[0]
+    assert (item["value"], item["unit"]) == sent
+
+
+@pytest.mark.parametrize("unit", ["st", "ml", "cup"])
+def test_set_weight_refuses_a_unit_that_isnt_a_weight(client, make_response, unit):
+    route_weight_put(client, make_response)
+    with pytest.raises(ValueError, match="g, kg, oz or lb"):
+        measurements.set_weight(client, TODAY, 12.5, unit)
     assert not [c for c in client.session.calls if c[0] == "PUT"]
 
 

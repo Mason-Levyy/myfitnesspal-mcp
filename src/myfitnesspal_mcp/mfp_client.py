@@ -90,12 +90,16 @@ def fetch_auth_token(client) -> dict:
     return resp.json()
 
 
+def fetch_profile(client, fields: tuple[str, ...] = PROFILE_FIELDS) -> dict:
+    url = mfp_web.api_url(client, f"users/{client.user_id}", fields=fields)
+    return (mfp_web.get_json(client, url) or {})["item"]
+
+
 def resolve_username(client) -> str:
     """MFP's v2 users endpoint 500s for some accounts; fall back to the
     configured username, which is all the diary URLs need."""
-    url = mfp_web.api_url(client, f"users/{client.user_id}", fields=PROFILE_FIELDS)
     try:
-        username = (mfp_web.get_json(client, url) or {})["item"].get("username")
+        username = fetch_profile(client).get("username")
         if username:
             return username
     except Exception as exc:
