@@ -40,6 +40,10 @@ All notable changes to this project are documented here. The format follows
   and that a weight or volume such as `"150 g"` should be logged through
   `fitness_draft_food` with `amount`. Models may now draft instead of logging
   search results directly.
+- The read-only tools now declare `destructiveHint: false`, because Gemini
+  listed them under "Write / delete" without it. In clients that group tools
+  by annotations, they may move groups after upgrading, and some per-tool
+  permissions may reset and need setting back to Allow.
 
 ## [0.6.0] - 2026-12-04
 
