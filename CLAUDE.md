@@ -48,6 +48,8 @@ The package is `src/myfitnesspal_mcp/`. A tool call flows top to bottom:
   numbers, where a section ends) lives in `diary_tables.py`, and matching a
   query to logged entries, shared by food and exercise deletes, lives in
   `entry_matching.py`.
+- Custom foods, saved meals and recipes: `custom_items.py` lists them and
+  logs them by name.
 - `mfp_client.py` holds the `curl_cffi` client, the cached instance, and
   `is_auth_error`. `auth.py` parses and stores cookies, `auth_command.py` runs
   the `auth` CLI command, `paste.py` reads a pasted or copied cookie,

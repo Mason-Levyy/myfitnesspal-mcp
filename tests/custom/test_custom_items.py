@@ -203,6 +203,19 @@ def test_list_custom_survives_a_failing_detail_api(library, make_response, caplo
     assert "reading meals details failed" in caplog.text
 
 
+def test_a_full_page_of_saved_meals_is_not_trusted(library, make_response):
+    meals = [
+        {"meal_id": n, "description": f"Meal {n}", "foods": []}
+        for n in range(custom_items.SAVED_MEAL_LIMIT)
+    ]
+    library.session.route(
+        "GET", "api/services/users/meals/mine", make_response(json_data=meals)
+    )
+    listing = custom_items.list_custom(library, kind="meals")
+    assert listing["items"][0]["ingredients"] is None
+    assert "may be cut off" in listing["warnings"][0]
+
+
 def test_list_custom_has_no_warnings_when_details_load(library):
     assert custom_items.list_custom(library, kind="meals")["warnings"] == []
 

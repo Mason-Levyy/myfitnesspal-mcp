@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 MAX_RECIPE_PAGES = 50
 MAX_TAB_PAGES = 40
+SAVED_MEAL_LIMIT = 100
 NAME_COLUMN = 1
 MACRO_KEYS = ("calories", "protein", "carbs", "fat")
 NARROW_HINT = " (narrow with fitness_list_custom query=)"
@@ -35,6 +36,10 @@ class Kind:
 
 
 class NoSuchItem(DiaryLookupError):
+    pass
+
+
+class ListCutOff(DiaryLookupError):
     pass
 
 
@@ -68,7 +73,13 @@ def _users_mine(client, kind: str, params: dict) -> list[dict]:
 
 
 def saved_meals(client) -> list[dict]:
-    return _users_mine(client, "meals", {"limit": 100, "search": ""})
+    meals = _users_mine(client, "meals", {"limit": SAVED_MEAL_LIMIT, "search": ""})
+    if len(meals) >= SAVED_MEAL_LIMIT:
+        raise ListCutOff(
+            f"MyFitnessPal returned {len(meals)} saved meals, the most one request "
+            "asks for, so the list may be cut off"
+        )
+    return meals
 
 
 def _nutrition_per(contents: dict, divisor: float = 1.0) -> dict:
