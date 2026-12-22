@@ -10,14 +10,12 @@ from .mfp_web import api_url, json_headers, require_status, site_url
 
 
 def _delete_request(client, plural: str, item: dict):
-    if plural == "foods":
-        url = api_url(client, f"foods/{item['id']}")
-        return client.session.delete(url, headers=json_headers(client))
-    if plural == "recipes":
-        url = api_url(client, f"recipes/{item['recipe_id']}")
+    item_id = item[KINDS[plural].id_field]
+    if plural != "meals":
+        url = api_url(client, f"{plural}/{item_id}")
         return client.session.delete(url, headers=json_headers(client))
     csrf = client.session.get(site_url(client, "api/auth/csrf")).json()["csrfToken"]
-    url = site_url(client, f"api/services/users/meals/delete/{item['meal_id']}")
+    url = site_url(client, f"api/services/users/meals/delete/{item_id}")
     return client.session.delete(
         url, headers={"Accept": "application/json", "X-CSRF-Token": csrf}
     )
