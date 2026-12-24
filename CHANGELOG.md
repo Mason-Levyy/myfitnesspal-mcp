@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
   example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
   serving when the quantity is not 1, so a model can see what is about to be
   logged. A draft that needs a choice includes a `next_step` hint.
+- `fitness_log_weight` takes an optional `unit` (g, kg, oz or lb).
 
 ### Changed
 
@@ -44,6 +45,14 @@ All notable changes to this project are documented here. The format follows
   listed them under "Write / delete" without it. In clients that group tools
   by annotations, they may move groups after upgrading, and some per-tool
   permissions may reset and need setting back to Allow.
+- `fitness_log_weight` without `unit` reads the unit from your account. If it
+  can't, it logs nothing and asks for `unit`.
+
+### Fixed
+
+- `fitness_log_weight` saved kilograms as pounds, so 80 kg became 36.3 kg.
+  Weights already logged on a kilogram account stay wrong and need to be
+  logged again.
 
 ## [0.6.0] - 2026-12-04
 
