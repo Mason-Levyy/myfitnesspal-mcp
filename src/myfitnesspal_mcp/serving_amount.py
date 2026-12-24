@@ -126,6 +126,15 @@ def _unreadable_amount(amount: str | float) -> str:
     )
 
 
+def weight_unit(unit: str) -> str | None:
+    known = _UNITS.get(unit.strip().lower())
+    return known[2] if known is not None and known[0] == "weight" else None
+
+
+def convert_weight(value: float, unit: str, target: str) -> float:
+    return round(value * _UNITS[unit][1] / _UNITS[target][1], 4)
+
+
 def quantity_for_amount(amount: str | float, serving_label: str | None) -> float:
     amount = _as_text(amount)
     wanted = _parse(amount)

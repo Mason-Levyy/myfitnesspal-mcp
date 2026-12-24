@@ -382,6 +382,14 @@ def test_tools_that_remove_or_overwrite_are_marked_destructive():
     assert not tools["fitness_log_food"].annotations.idempotent_hint
 
 
+def test_read_only_tools_are_explicitly_non_destructive():
+    tools = asyncio.run(server.mcp.list_tools())
+    read_only = [tool for tool in tools if tool.annotations.read_only_hint]
+    assert read_only
+    for tool in read_only:
+        assert tool.annotations.destructive_hint is False, tool.name
+
+
 def test_tool_errors_reach_the_model_with_their_message():
     with pytest.raises(ToolError, match="pass query, or clear_all=True"):
         asyncio.run(server.mcp.call_tool("fitness_clear_food_pin", {}))

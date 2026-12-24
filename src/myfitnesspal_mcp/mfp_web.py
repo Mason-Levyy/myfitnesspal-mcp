@@ -46,6 +46,25 @@ def api_headers(client, extra: dict | None = None) -> dict:
     return headers
 
 
+def site_json_headers(client) -> dict:
+    """The website's /api routes use the session cookie and a csrf token
+    instead of the Bearer token."""
+    resp = client.session.get(site_url(client, "api/auth/csrf"))
+    try:
+        csrf = resp.json()["csrfToken"]
+    except (ValueError, KeyError, TypeError) as exc:
+        # is_auth_error matches "csrf", so this triggers a session refresh.
+        raise RuntimeError(
+            f"MyFitnessPal sent no csrf token (HTTP {resp.status_code})"
+        ) from exc
+    return {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrf,
+        "Origin": ORIGIN,
+    }
+
+
 def json_headers(client) -> dict:
     return api_headers(
         client, {"Accept": "application/json", "Content-Type": "application/json"}

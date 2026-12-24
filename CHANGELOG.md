@@ -23,6 +23,14 @@ All notable changes to this project are documented here. The format follows
   example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
   serving when the quantity is not 1, so a model can see what is about to be
   logged. A draft that needs a choice includes a `next_step` hint.
+- `fitness_log_weight` takes an optional `unit` (g, kg, oz or lb).
+- `fitness_quick_add` Quick Adds calories, with optional carbohydrates, fat
+  and protein in grams, to a meal and date without choosing a food. It sends
+  the same request as the diary's "Quick add calories" dialog and reads the
+  diary back to report the added entry. Each call adds an entry.
+  `fitness_delete_food` and `fitness_modify_food` can find Quick Add entries,
+  whose names include their calories so two in the same meal can be told
+  apart.
 - `fitness_list_custom` lists your custom foods, saved meals and recipes
   with their ids, servings and nutrition, and `fitness_log_custom` logs one
   by name (a saved meal logs as its ingredients). None of these show up in
@@ -54,6 +62,18 @@ All notable changes to this project are documented here. The format follows
   and that a weight or volume such as `"150 g"` should be logged through
   `fitness_draft_food` with `amount`. Models may now draft instead of logging
   search results directly.
+- The read-only tools now declare `destructiveHint: false`, because Gemini
+  listed them under "Write / delete" without it. In clients that group tools
+  by annotations, they may move groups after upgrading, and some per-tool
+  permissions may reset and need setting back to Allow.
+- `fitness_log_weight` without `unit` reads the unit from your account. If it
+  can't, it logs nothing and asks for `unit`.
+
+### Fixed
+
+- `fitness_log_weight` saved kilograms as pounds, so 80 kg became 36.3 kg.
+  Weights already logged on a kilogram account stay wrong and need to be
+  logged again.
 
 ## [0.6.0] - 2026-12-04
 
