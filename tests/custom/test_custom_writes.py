@@ -252,6 +252,43 @@ def test_create_meal_refuses_a_duplicate_name(client, make_response):
         custom_writes.create_meal(client, "office breakfast", TODAY, "breakfast")
 
 
+@pytest.fixture
+def full_meal_list(meal_saving, make_response, my_foods_tab, paged):
+    def route(*names):
+        def tab(calls):
+            created = any(m == "POST" and "meal/create" in url for m, url, _ in calls)
+            shown = (*names, "Office breakfast") if created else names
+            return paged(my_foods_tab(*shown))(calls)
+
+        full = [{"meal_id": n, "description": f"Meal {n}"} for n in range(100)]
+        meal_saving.session.route(
+            "GET", "api/services/users/meals/mine", make_response(json_data=full)
+        )
+        meal_saving.session.route("GET", "food/load_meals", tab)
+        return meal_saving
+
+    return route
+
+
+def test_create_meal_still_works_when_the_saved_meal_list_is_cut_off(full_meal_list):
+    client = full_meal_list("Meal 1", "Meal 2")
+    result = create(client, "meal", "Office breakfast", meal="breakfast")
+    assert result == {
+        "kind": "meal",
+        "meal_id": None,
+        "name": "Office breakfast",
+        "ingredients": None,
+    }
+    assert len(posts(client, "meal/create")) == 1
+
+
+def test_create_meal_finds_a_duplicate_past_the_cut_off_list(full_meal_list):
+    client = full_meal_list("Meal 1", "Office Breakfast")
+    with pytest.raises(custom_writes.InvalidItem, match="'Office Breakfast' already"):
+        create(client, "meal", "office breakfast", meal="breakfast")
+    assert not posts(client, "meal/create")
+
+
 def test_create_meal_error_after_the_post_never_triggers_a_retry(client, make_response):
     client.session.route(
         "GET", "api/services/users/meals/mine", make_response(json_data=[])

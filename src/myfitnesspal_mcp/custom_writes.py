@@ -1,7 +1,15 @@
 from datetime import date
 
 from . import diary
-from .custom_items import KINDS, MACRO_KEYS, nutrition_per, shown_name, single_kind
+from .custom_items import (
+    KINDS,
+    MACRO_KEYS,
+    ListCutOff,
+    nutrition_per,
+    shown_name,
+    single_kind,
+    tab_rows,
+)
 from .entry_matching import (
     DiaryLookupError,
     collapse_whitespace,
@@ -34,8 +42,18 @@ def _positive(value) -> bool:
     return _number(value) and value > 0
 
 
+def _named_items(client, plural: str) -> list[tuple[str, dict]]:
+    """The tabs page through every item, so they still have all the names when
+    the details list is cut off (100 saved meals)."""
+    kind = KINDS[plural]
+    try:
+        return kind.read_details(client)
+    except ListCutOff:
+        return [(row["name"], kind.empty_details) for row in tab_rows(client, plural)]
+
+
 def _existing(client, plural: str, title: str) -> tuple[str, dict] | None:
-    for name, details in KINDS[plural].read_details(client):
+    for name, details in _named_items(client, plural):
         if name.lower() == title.lower():
             return name, details
     return None
@@ -164,10 +182,11 @@ def create_meal(client, title: str, day: date, meal: str) -> dict:
     if saved is None:
         raise InvalidItem(f"MyFitnessPal did not save the meal {title!r}")
     name, details = saved
+    ingredients = details["ingredients"]
     return {
         "meal_id": details["meal_id"],
         "name": name,
-        "ingredients": [food["name"] for food in details["ingredients"]],
+        "ingredients": ingredients and [food["name"] for food in ingredients],
     }
 
 
