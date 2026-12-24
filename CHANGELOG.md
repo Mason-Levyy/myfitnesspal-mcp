@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format follows
   serving when the quantity is not 1, so a model can see what is about to be
   logged. A draft that needs a choice includes a `next_step` hint.
 - `fitness_log_weight` takes an optional `unit` (g, kg, oz or lb).
+- `fitness_quick_add` Quick Adds calories, with optional carbohydrates, fat
+  and protein in grams, to a meal and date without choosing a food. It sends
+  the same request as the diary's "Quick add calories" dialog and reads the
+  diary back to report the added entry. Each call adds an entry.
+  `fitness_delete_food` and `fitness_modify_food` can find Quick Add entries,
+  whose names include their calories so two in the same meal can be told
+  apart.
 
 ### Changed
 

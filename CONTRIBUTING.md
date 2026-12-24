@@ -50,6 +50,7 @@ To exercise the server against a real account, follow the
 | `src/myfitnesspal_mcp/diary.py` | Food diary meals, entries, and adding/removing food |
 | `src/myfitnesspal_mcp/entry_matching.py` | Matching a query to logged food or exercise entries |
 | `src/myfitnesspal_mcp/food_search.py` | Food search and per-food details |
+| `src/myfitnesspal_mcp/quick_add.py` | Quick Add of calories and macros |
 | `src/myfitnesspal_mcp/day_completion.py`, `measurements.py`, `water.py`, `notes.py`, `exercise.py` | One module per remaining MFP diary feature |
 | `src/myfitnesspal_mcp/mfp_web.py` | Request plumbing shared by the MFP endpoint modules |
 | `src/myfitnesspal_mcp/diary_tables.py` | Reading the diary and exercise tables |
