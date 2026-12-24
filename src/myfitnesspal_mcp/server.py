@@ -18,6 +18,7 @@ from . import (
     measurements,
     mfp_client,
     notes,
+    quick_add,
     refresh,
     sync,
     water,
@@ -43,8 +44,12 @@ class _Server(MCPServer):
 
 mcp = _Server("myfitnesspal", version=__version__)
 
-READS_MFP = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
-READS_LOCAL = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+READS_MFP = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, openWorldHint=True
+)
+READS_LOCAL = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, openWorldHint=False
+)
 ADDS_TO_MFP = ToolAnnotations(
     readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
 )
@@ -370,6 +375,52 @@ async def fitness_log_food(
     }
 
 
+@mcp.tool(title="Quick add calories", annotations=ADDS_TO_MFP)
+async def fitness_quick_add(
+    calories: float,
+    meal: str,
+    date: str | None = None,
+    carbohydrates: float | None = None,
+    fat: float | None = None,
+    protein: float | None = None,
+    ctx: Context = None,
+) -> dict:
+    """Quick Add calories (and optionally macros) to a meal in the real
+    MyFitnessPal diary, without choosing a food: MyFitnessPal's own "Quick add
+    calories". Use it for a rough total, like a restaurant meal; prefer
+    fitness_log_food when the food is known.
+
+    calories: kcal, more than 0 and at most 10000.
+    meal: breakfast|lunch|dinner|snacks or any meal name on the account.
+    date: YYYY-MM-DD (default today).
+    carbohydrates, fat, protein: optional grams, 0 to 1000. MyFitnessPal can
+    reserve Quick Add macros for Premium; if it refuses them nothing is
+    logged, so retry with calories only. A Quick Add can't be given a name.
+
+    Each call adds a new entry, so calling twice logs it twice. The result
+    lists `added_entries` (meal, name) read back from the diary; to remove one,
+    pass its name, which includes the calories, to fitness_delete_food. An
+    error saying the diary could not be read back means the entry may exist:
+    check with fitness_get_day before calling again.
+    """
+    day = parse_day(date)
+    amounts = quick_add.validate(
+        calories, carbohydrates=carbohydrates, fat=fat, protein=protein
+    )
+
+    def op(store, client):
+        return quick_add.quick_add(client, day, meal, amounts)
+
+    result = await add_with_session(ctx, op)
+    refresh_warning = await refresh_after_write(ctx, day)
+    return {
+        "ok": True,
+        **result,
+        **refresh_warning,
+        "day": get_store().day_record(day.isoformat()),
+    }
+
+
 @mcp.tool(title="List your custom items", annotations=READS_MFP)
 async def fitness_list_custom(
     kind: str = "all", query: str | None = None, ctx: Context = None
@@ -566,18 +617,22 @@ async def fitness_complete_day(
 
 @mcp.tool(title="Log weight", annotations=SETS_IN_MFP)
 async def fitness_log_weight(
-    weight: float, date: str | None = None, ctx: Context = None
+    weight: float,
+    date: str | None = None,
+    unit: str | None = None,
+    ctx: Context = None,
 ) -> dict:
     """Log a weight measurement to MyFitnessPal.
 
-    weight: in your MyFitnessPal account's display unit (kg or lbs).
+    unit: g, kg, oz or lb (default: your MyFitnessPal account's display unit,
+    or lb if that is stones). The result is in the account's display unit.
     Logging twice for the same date updates that day's measurement.
     date: YYYY-MM-DD (default: today).
     """
     day = parse_day(date)
 
     def op(store, client):
-        result = measurements.set_weight(client, day, weight)
+        result = measurements.set_weight(client, day, weight, unit)
         store.upsert_nutrition(day.isoformat(), weight=result["weight"])
         return {"ok": True, **result}
 
