@@ -51,6 +51,10 @@ class FakeSession:
         self.calls.append(("PUT", url, kwargs))
         return self._match("PUT", url)
 
+    def delete(self, url, **kwargs):
+        self.calls.append(("DELETE", url, kwargs))
+        return self._match("DELETE", url)
+
 
 class FakeClient:
     BASE_URL_SECURE = "https://www.myfitnesspal.com/"

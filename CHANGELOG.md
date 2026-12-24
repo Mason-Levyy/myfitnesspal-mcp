@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows
   second serving size so the food can also be logged by weight or volume.
 - `fitness_search_food` candidates include `external_id`, which
   `fitness_create_custom` takes for each recipe ingredient.
+- `fitness_delete_custom` deletes a custom food, saved meal or recipe by
+  exact name. It deletes nothing when it can't tell which item a name means.
 
 ### Changed
 
