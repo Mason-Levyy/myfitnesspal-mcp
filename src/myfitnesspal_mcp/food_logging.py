@@ -43,7 +43,7 @@ class ReplacementFailed(UnconfirmedAdd):
     pass
 
 
-def _added_entries(before_doc, after_doc) -> list[dict]:
+def added_entries(before_doc, after_doc) -> list[dict]:
     before = {entry["entry_id"] for entry in diary.diary_entries(before_doc)}
     return [
         {"meal": entry["meal"], "name": entry["name"]}
@@ -223,7 +223,7 @@ def log_exact(
             "before logging it again, or it may be added twice.",
             day,
         ) from exc
-    added = _added_entries(page[0], after)
+    added = added_entries(page[0], after)
     if not added:
         raise NothingLogged(
             f"MyFitnessPal accepted {food['name']!r} (food_id {food['food_id']}, "
