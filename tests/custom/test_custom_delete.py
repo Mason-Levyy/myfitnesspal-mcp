@@ -1,6 +1,6 @@
 import pytest
 
-from myfitnesspal_mcp import custom_delete, custom_items, mfp_web
+from myfitnesspal_mcp import custom_delete, custom_items, mfp_client, mfp_web
 
 
 def deletes(client):
@@ -28,6 +28,16 @@ def test_delete_custom_deletes_a_saved_meal_with_the_csrf_token(library, make_re
     custom_delete.delete_custom(library, "Morning smoothie", "meal")
     _, _, kwargs = deletes(library)[-1]
     assert kwargs["headers"]["X-CSRF-Token"] == "NEXTAUTH"
+
+
+def test_delete_custom_treats_a_missing_csrf_token_as_an_auth_failure(
+    library, make_response
+):
+    library.session.route("GET", "api/auth/csrf", make_response(json_data={}))
+    with pytest.raises(RuntimeError, match="csrf") as raised:
+        custom_delete.delete_custom(library, "Morning smoothie", "meal")
+    assert mfp_client.is_auth_error(raised.value)
+    assert not deletes(library)
 
 
 def test_delete_custom_deletes_the_unbranded_food_not_its_branded_namesake(

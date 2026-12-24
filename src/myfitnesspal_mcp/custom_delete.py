@@ -6,7 +6,7 @@ from .custom_items import (
     single_kind,
     tab_rows,
 )
-from .mfp_web import api_url, json_headers, require_status, site_url
+from .mfp_web import api_url, json_headers, require_status, site_json_headers, site_url
 
 
 def _delete_request(client, plural: str, item: dict):
@@ -14,11 +14,8 @@ def _delete_request(client, plural: str, item: dict):
     if plural != "meals":
         url = api_url(client, f"{plural}/{item_id}")
         return client.session.delete(url, headers=json_headers(client))
-    csrf = client.session.get(site_url(client, "api/auth/csrf")).json()["csrfToken"]
     url = site_url(client, f"api/services/users/meals/delete/{item_id}")
-    return client.session.delete(
-        url, headers={"Accept": "application/json", "X-CSRF-Token": csrf}
-    )
+    return client.session.delete(url, headers=site_json_headers(client))
 
 
 def delete_custom(client, name: str, kind: str) -> dict:
