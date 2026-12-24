@@ -8,10 +8,55 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `fitness_log_food` and `fitness_modify_food` take an optional `amount`
+  such as `"150 g"`, converted to servings using the chosen serving, so 150 g
+  of a "100 g" serving logs quantity 1.5 instead of 150. It works with
+  servings measured in g, kg, oz, lb, ml, l, cup, tbsp, tsp or fl oz,
+  replaces `quantity` (passing both is an error), and fails before anything
+  is logged or removed when the serving cannot be converted. With
+  `draft_id` and `option` but no `serving`, the first serving in the same
+  kind of unit is chosen; the error lists the servings when none matches. A
+  bare number such as `150` is rejected with a message asking for a unit,
+  and so is an `amount` passed with `quantity`, both before any search or
+  draft. Omitting `amount` changes nothing.
+- Food log results include `total`, the quantity times the serving (for
+  example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
+  serving when the quantity is not 1, so a model can see what is about to be
+  logged. A draft that needs a choice includes a `next_step` hint.
+- `fitness_log_weight` takes an optional `unit` (g, kg, oz or lb).
 - `fitness_quick_add` Quick Adds calories, with optional carbohydrates, fat
   and protein in grams, to a meal and date without choosing a food. It sends
   the same request as the diary's "Quick add calories" dialog and reads the
   diary back to report the added entry. Each call adds an entry.
+
+### Changed
+
+- `fitness_log_food` and `fitness_modify_food` now refuse a `quantity` that
+  makes one entry more than 2.5 kg or 2.5 L of a serving measured in g, kg,
+  oz, lb, ml, l, cup, tbsp, tsp or fl oz, such as 150 of a "100 g" serving or
+  150 of a "1 cup" serving. Nothing is logged or removed, and the error
+  suggests `amount="150 g"`. Before, MyFitnessPal accepted it, so a model that
+  read "150 grams" as `quantity=150` logged 15 kg. To log that much on
+  purpose, pass it as `amount` (e.g. `"6 kg"`), which is not limited. Logging
+  with `food_id` + `weight_id` is not checked, because the serving is not
+  known there.
+- The `fitness_search_food` description no longer offers its `food_id` +
+  `weight_id` for logging any amount: it says they are the first serving's,
+  and that a weight or volume such as `"150 g"` should be logged through
+  `fitness_draft_food` with `amount`. Models may now draft instead of logging
+  search results directly.
+- The read-only tools now declare `destructiveHint: false`, because Gemini
+  listed them under "Write / delete" without it. In clients that group tools
+  by annotations, they may move groups after upgrading, and some per-tool
+  permissions may reset and need setting back to Allow.
+- `fitness_log_weight` without `unit` reads the unit from your account. If it
+  can't, it logs nothing and asks for `unit`.
+
+### Fixed
+
+- `fitness_log_weight` saved kilograms as pounds, so 80 kg became 36.3 kg.
+  Weights already logged on a kilogram account stay wrong and need to be
+  logged again.
 
 ## [0.6.0] - 2026-12-04
 

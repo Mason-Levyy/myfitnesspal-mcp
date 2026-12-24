@@ -43,8 +43,12 @@ class _Server(MCPServer):
 
 mcp = _Server("myfitnesspal", version=__version__)
 
-READS_MFP = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
-READS_LOCAL = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+READS_MFP = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, openWorldHint=True
+)
+READS_LOCAL = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, openWorldHint=False
+)
 ADDS_TO_MFP = ToolAnnotations(
     readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
 )
@@ -171,7 +175,9 @@ async def fitness_search_food(
     """Search MyFitnessPal's food database and return candidate matches.
 
     Each candidate has name, brand, calories, macros, serving, and the
-    food_id + weight_id to pass to fitness_log_food to log exactly that item.
+    food_id + weight_id of its first serving. To log a weight or volume
+    ("150 g"), do not use these ids: call fitness_draft_food and log with
+    draft_id + option + amount.
     """
 
     def op(store, client):
@@ -210,7 +216,10 @@ async def fitness_draft_food(
     pinned to the top. The order is fixed once drafted.
 
     Log a choice with fitness_log_food(draft_id=..., option=N, serving=M);
-    call this again with different targets to refine. Drafts last 24 hours.
+    for "150 g" add amount="150 g" instead of quantity. When quantity is not
+    1, each serving shows its `total` (quantity × serving, e.g. "150 g" or
+    "150 × 1 slice"): check it is what was asked. Call this again with
+    different targets to refine. Drafts last 24 hours.
     date: YYYY-MM-DD (default: today).
     """
     day = parse_day(date)
@@ -252,6 +261,7 @@ async def fitness_log_food(
     pin: bool = True,
     food_id: str | None = None,
     weight_id: str | None = None,
+    amount: str | float | None = None,
     ctx: Context = None,
 ) -> dict:
     """Log a food to the real MyFitnessPal diary.
@@ -261,26 +271,45 @@ async def fitness_log_food(
     date default to the draft's. pin=True remembers the choice so logging
     the same query later reuses this food and serving.
 
+    To log by weight or volume ("150 grams"), pass amount="150 g" and leave
+    quantity out: quantity is the number of servings, so for a "100 g"
+    serving 150 g is quantity 1.5, never 150. With draft_id + option and no
+    serving, the first serving measured in the same kind of unit (g, kg, oz,
+    lb for weight; ml, l, cup, tbsp, tsp, fl oz for volume) is chosen for you;
+    an explicit serving must be one of those. Pass quantity or amount, not
+    both. If no serving is measured in g, ml or similar, amount is refused:
+    then convert yourself to servings (e.g. 150 g of a "1 slice (30 g)" food
+    is quantity 5), or ask the user. Never pass the number of grams as
+    quantity.
+
     With only `query`: logs a pinned food, or the single exact-name match;
     otherwise nothing is logged and a draft is returned (needs_choice=true)
-    to pick from. With food_id + weight_id (from fitness_search_food): logs
-    exactly that item, `query` being its display name.
+    to pick from.
 
-    A logged result lists `added_entries` (meal, name): what MyFitnessPal
-    actually put in the diary. MyFitnessPal accepts any food_id, so if the
-    names are not the food you meant, delete them. An error saying no entry
-    was added means nothing was logged. An error saying the diary could not
-    be read back means the food may be logged: check with fitness_get_day
-    before logging it again.
+    With food_id + weight_id (from fitness_search_food): logs exactly that
+    item, `query` being its display name. Use it only for whole servings
+    (quantity 1, 2...): the server cannot check the size of an unknown
+    serving, so quantity=150 here logs 150 servings, which may be 150 cups.
+    For grams or ml use draft_id + option + amount instead.
+
+    A logged result has `total` (quantity × serving, e.g. "150 g"): check it
+    is what was asked. It lists `added_entries` (meal, name): what
+    MyFitnessPal actually put in the diary. MyFitnessPal accepts any food_id,
+    so if the names are not the food you meant, delete them. An error saying
+    no entry was added means nothing was logged. An error saying the diary
+    could not be read back means the food may be logged: check with
+    fitness_get_day before logging it again.
 
     meal: breakfast|lunch|dinner|snacks (default breakfast) or any meal name
-    on the account. quantity: number of servings (default 1).
-    date: YYYY-MM-DD (default today).
+    on the account. quantity: number of servings (default 1), never grams or
+    ml: for a weight or volume use amount. A quantity that makes the entry
+    more than 2.5 kg or 2.5 L (g, oz, ml, cup...) is refused, except with
+    food_id + weight_id, which is not checked. date: YYYY-MM-DD (default
+    today).
     """
     explicit_day = parse_day(date) if date else None
     day = explicit_day or parse_day(None)
     chosen_meal = meal or food_logging.DEFAULT_MEAL
-    chosen_quantity = 1.0 if quantity is None else quantity
 
     def op(store, client):
         if draft_id is not None:
@@ -293,23 +322,41 @@ async def fitness_log_food(
                 option,
                 serving=serving,
                 quantity=quantity,
+                amount=amount,
                 meal=meal,
                 day=explicit_day,
                 pin=pin,
             )
         if food_id is not None and weight_id is not None:
+            if amount is not None:
+                raise ValueError(
+                    "amount needs a serving size, which food_id + weight_id does "
+                    "not carry: call fitness_draft_food, then fitness_log_food with "
+                    "draft_id + option + amount, or pass quantity (the number of "
+                    "servings, never grams)"
+                )
             food = {
                 "food_id": food_id,
                 "weight_id": weight_id,
                 "name": query or food_id,
             }
             logged = food_logging.log_exact(
-                client, food, day, chosen_meal, quantity=chosen_quantity
+                client,
+                food,
+                day,
+                chosen_meal,
+                quantity=1.0 if quantity is None else quantity,
             )
             return {**logged, "source": "ids"}
         if query:
             return food_logging.log_by_query(
-                client, store, query, day, meal=chosen_meal, quantity=chosen_quantity
+                client,
+                store,
+                query,
+                day,
+                meal=chosen_meal,
+                quantity=quantity,
+                amount=amount,
             )
         raise ValueError("pass draft_id + option, food_id + weight_id, or query")
 
@@ -426,6 +473,7 @@ async def fitness_modify_food(
     draft_id: str | None = None,
     option: int | None = None,
     serving: int | None = None,
+    amount: str | float | None = None,
     ctx: Context = None,
 ) -> dict:
     """Replace a MyFitnessPal diary entry: deletes the match, then adds a food.
@@ -441,8 +489,12 @@ async def fitness_modify_food(
     changed and a draft comes back (needs_choice=true) — call again with the
     same query plus draft_id + option (and optionally serving).
     meal: breakfast|lunch|dinner|snacks or any meal name on the account,
-    used for both the delete and the add. quantity: servings (default 1, or
-    the draft's). date: YYYY-MM-DD (default: today).
+    used for both the delete and the add. quantity: servings, never grams or
+    ml (default 1, or the draft's). amount: a weight or volume such as
+    "150 g", converted to servings using the chosen serving (150 g of a
+    "100 g" serving is quantity 1.5); pass it instead of quantity. With
+    draft_id + option and no serving, a serving in the same kind of unit is
+    chosen for you. date: YYYY-MM-DD (default: today).
     """
     day = parse_day(date)
 
@@ -455,6 +507,7 @@ async def fitness_modify_food(
             query=query,
             new_query=new_query,
             quantity=quantity,
+            amount=amount,
             draft_id=draft_id,
             option=option,
             serving=serving,
@@ -492,18 +545,22 @@ async def fitness_complete_day(
 
 @mcp.tool(title="Log weight", annotations=SETS_IN_MFP)
 async def fitness_log_weight(
-    weight: float, date: str | None = None, ctx: Context = None
+    weight: float,
+    date: str | None = None,
+    unit: str | None = None,
+    ctx: Context = None,
 ) -> dict:
     """Log a weight measurement to MyFitnessPal.
 
-    weight: in your MyFitnessPal account's display unit (kg or lbs).
+    unit: g, kg, oz or lb (default: your MyFitnessPal account's display unit,
+    or lb if that is stones). The result is in the account's display unit.
     Logging twice for the same date updates that day's measurement.
     date: YYYY-MM-DD (default: today).
     """
     day = parse_day(date)
 
     def op(store, client):
-        result = measurements.set_weight(client, day, weight)
+        result = measurements.set_weight(client, day, weight, unit)
         store.upsert_nutrition(day.isoformat(), weight=result["weight"])
         return {"ok": True, **result}
 
