@@ -27,12 +27,13 @@ MACRO_KEYS = ("calories", "protein", "carbs", "fat")
 NARROW_HINT = " (narrow with fitness_list_custom query=)"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Kind:
     singular: str
     tab: str
     read_details: Callable[[object], list[tuple[str, dict]]]
     empty_details: dict
+    create_fields: frozenset[str]
 
 
 class NoSuchItem(DiaryLookupError):
@@ -82,7 +83,7 @@ def saved_meals(client) -> list[dict]:
     return meals
 
 
-def _nutrition_per(contents: dict, divisor: float = 1.0) -> dict:
+def nutrition_per(contents: dict, divisor: float = 1.0) -> dict:
     def per(value):
         return None if value is None else value / divisor
 
@@ -95,18 +96,21 @@ def _nutrition_per(contents: dict, divisor: float = 1.0) -> dict:
     }
 
 
+def shown_name(food: dict) -> str:
+    brand = collapse_whitespace(food.get("brand_name") or "")
+    name = collapse_whitespace(food.get("description") or "")
+    return f"{brand} - {name}" if brand else name
+
+
 def _food_details(client) -> list[tuple[str, dict]]:
     details = []
     for food in _users_mine(client, "foods", {"search": ""}):
-        brand = collapse_whitespace(food.get("brand_name") or "")
-        name = collapse_whitespace(food.get("description") or "")
-        shown = f"{brand} - {name}" if brand else name
         details.append(
             (
-                shown,
+                shown_name(food),
                 {
                     "id": food.get("id"),
-                    "nutrition": _nutrition_per(food.get("nutritional_contents") or {}),
+                    "nutrition": nutrition_per(food.get("nutritional_contents") or {}),
                 },
             )
         )
@@ -149,7 +153,7 @@ def _recipe_details(client) -> list[tuple[str, dict]]:
                 {
                     "recipe_id": recipe.get("id"),
                     "recipe_servings": servings,
-                    "nutrition": _nutrition_per(
+                    "nutrition": nutrition_per(
                         recipe.get("nutritional_contents") or {}, servings
                     ),
                 },
@@ -159,18 +163,28 @@ def _recipe_details(client) -> list[tuple[str, dict]]:
 
 
 KINDS = {
-    "foods": Kind("food", "my_foods", _food_details, {"id": None, "nutrition": None}),
+    "foods": Kind(
+        singular="food",
+        tab="my_foods",
+        read_details=_food_details,
+        empty_details={"id": None, "nutrition": None},
+        create_fields=frozenset(
+            {"nutrition", "brand", "serving_size", "serving_unit", "serving_amount"}
+        ),
+    ),
     "meals": Kind(
-        "meal",
-        "meals",
-        _meal_details,
-        {"meal_id": None, "ingredients": None, "nutrition": None},
+        singular="meal",
+        tab="meals",
+        read_details=_meal_details,
+        empty_details={"meal_id": None, "ingredients": None, "nutrition": None},
+        create_fields=frozenset({"meal", "date"}),
     ),
     "recipes": Kind(
-        "recipe",
-        "recipes",
-        _recipe_details,
-        {"recipe_id": None, "recipe_servings": None, "nutrition": None},
+        singular="recipe",
+        tab="recipes",
+        read_details=_recipe_details,
+        empty_details={"recipe_id": None, "recipe_servings": None, "nutrition": None},
+        create_fields=frozenset({"servings", "ingredients"}),
     ),
 }
 
@@ -182,6 +196,13 @@ def kinds(kind: str) -> list[str]:
     if plural not in KINDS:
         raise ValueError(f"kind must be one of: all, {', '.join(KINDS)}")
     return [plural]
+
+
+def single_kind(kind: str) -> str:
+    plurals = kinds(kind)
+    if len(plurals) != 1:
+        raise ValueError("kind must be one of: food, meal, recipe")
+    return plurals[0]
 
 
 def _tab_row(tr, kind: str) -> dict | None:
