@@ -4,15 +4,17 @@ import math
 
 import pytest
 from conftest import FIXTURES, FakeClient, FakeResponse
+from lxml import html as lh
 from mcp.server.mcpserver.exceptions import ToolError
 
-from myfitnesspal_mcp import food_logging, quick_add, server
+from myfitnesspal_mcp import diary, food_logging, quick_add, server
+from myfitnesspal_mcp.entry_matching import AmbiguousEntry
 from myfitnesspal_mcp.store import Store
 
 DAY = datetime.date(2026, 7, 8)
 NEW_ROW = (
     '<tr><td><a href="/food/quick_add/9000{n}?meal={meal}">'
-    "Quick Add Calories, 1 serving</a></td></tr>"
+    "Quick Add Calories, 1 serving</a></td><td>250</td></tr>"
 )
 
 
@@ -41,7 +43,6 @@ def qa_client():
     fake.session.route(
         "GET", "food/diary?date=", diary_after_quick_add(quick_add_html())
     )
-    fake.session.route("GET", "v2/users/", FakeResponse(status_code=500))
     fake.session.route("POST", "api/services/diary", FakeResponse(status_code=200))
     return fake
 
@@ -85,9 +86,8 @@ def test_posts_the_web_apps_quick_add_request(qa_client):
     assert result["meal"] == "Déjeuner"
     assert result["added_entries"] == [
         {
-            "entry_id": "90000",
-            "meal": "Déjeuner",
-            "name": "Quick Add Calories, 1 serving",
+            "meal": "déjeuner",
+            "name": "Quick Add Calories, 1 serving (250 calories)",
         }
     ]
     assert "warning" not in result
@@ -112,27 +112,9 @@ def test_translated_meal_labels_resolve_to_stored_names(qa_client):
     assert posted_bodies(qa_client)[0]["items"][0]["meal_name"] == "Dinner"
 
 
-def test_profile_meal_names_win_when_present(qa_client):
-    qa_client.session.route(
-        "GET",
-        "v2/users/",
-        FakeResponse(
-            json_data={
-                "item": {
-                    "diary_preferences": {"meal_names": ["Early", "Midday", "Late"]}
-                }
-            }
-        ),
-    )
-    quick_add.quick_add(qa_client, DAY, "déjeuner", amounts())
-    assert posted_bodies(qa_client)[0]["items"][0]["meal_name"] == "Midday"
-
-
 def test_custom_meal_beyond_the_defaults_uses_its_label():
-    fake = FakeClient()
-    fake.session.route("GET", "v2/users/", FakeResponse(status_code=500))
-    assert quick_add.api_meal_name(fake, 5, "Supplements") == "Supplements"
-    assert quick_add.api_meal_name(fake, 2, "dinner") == "Dinner"
+    assert quick_add.api_meal_name(5, "Supplements") == "Supplements"
+    assert quick_add.api_meal_name(2, "dinner") == "Dinner"
 
 
 def test_unknown_meal_posts_nothing(qa_client):
@@ -151,7 +133,7 @@ def test_entry_landing_in_another_meal_is_reported(qa_client):
     )
     result = quick_add.quick_add(qa_client, DAY, "lunch", amounts())
     assert (
-        result["warning"] == "MyFitnessPal put the entry in Dîner instead of Déjeuner"
+        result["warning"] == "MyFitnessPal put the entry in dîner instead of Déjeuner"
     )
 
 
@@ -207,14 +189,42 @@ def test_validation(kwargs, message):
         quick_add.validate(**kwargs)
 
 
-def test_quick_add_rows_are_read_with_their_ids():
-    from lxml import html as lh
-
-    entries = quick_add.logged_entries(lh.fromstring(quick_add_html()))
-    assert [(e["entry_id"], e["meal"], e["meal_position"]) for e in entries] == [
-        ("f1", "Petit-déjeuner", 0),
-        ("123456", "Petit-déjeuner", 0),
+def test_quick_add_rows_are_read_with_their_ids_and_calories():
+    entries = diary.diary_entries(lh.fromstring(quick_add_html()))
+    assert entries == [
+        {
+            "entry_id": "f1",
+            "meal": "petit-déjeuner",
+            "name": "Sample Food, 1 serving",
+        },
+        {
+            "entry_id": "123456",
+            "meal": "petit-déjeuner",
+            "name": "Quick Add Calories, 1 serving (350 calories)",
+        },
     ]
+
+
+def test_delete_food_removes_a_quick_add_entry(qa_client):
+    qa_client.session.route("POST", "food/remove/123456", FakeResponse())
+    removed = diary.delete_food(qa_client, DAY, "Quick Add")
+    assert removed["removed"] == "Quick Add Calories, 1 serving (350 calories)"
+
+
+def test_delete_food_never_guesses_between_different_quick_adds(qa_client):
+    row = (
+        '<tr><td><a href="/food/quick_add/777?meal=0">'
+        "Quick Add Calories, 1 serving</a></td><td>900</td></tr>"
+    )
+    second_meal = '<tr class="meal_header"><td>Déjeuner</td></tr>'
+    page = quick_add_html().replace(second_meal, row + second_meal)
+    qa_client.session.route("GET", "food/diary?date=", FakeResponse(text=page))
+    qa_client.session.route("POST", "food/remove/777", FakeResponse())
+    with pytest.raises(AmbiguousEntry, match="350 calories.*900 calories"):
+        diary.delete_food(qa_client, DAY, "Quick Add Calories, 1 serving")
+    assert not [c for c in qa_client.session.calls if c[0] == "POST"]
+    removed = diary.delete_food(qa_client, DAY, "900 calories")
+    assert removed["removed"] == "Quick Add Calories, 1 serving (900 calories)"
 
 
 @pytest.fixture
@@ -239,7 +249,7 @@ def test_tool_logs_once_and_returns_the_entry(connected):
     assert result["ok"] is True
     assert result["calories"] == 300
     assert result["protein"] == 25
-    assert result["added_entries"][0]["entry_id"] == "90000"
+    assert result["added_entries"][0]["meal"] == "déjeuner"
     assert result["day"]["day"] == "2026-07-08"
     assert len(posted_bodies(connected)) == 1
 

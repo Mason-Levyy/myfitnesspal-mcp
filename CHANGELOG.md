@@ -28,6 +28,9 @@ All notable changes to this project are documented here. The format follows
   and protein in grams, to a meal and date without choosing a food. It sends
   the same request as the diary's "Quick add calories" dialog and reads the
   diary back to report the added entry. Each call adds an entry.
+  `fitness_delete_food` and `fitness_modify_food` can find Quick Add entries,
+  whose names include their calories so two in the same meal can be told
+  apart.
 
 ### Changed
 

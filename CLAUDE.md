@@ -41,9 +41,10 @@ The package is `src/myfitnesspal_mcp/`. A tool call flows top to bottom:
 - `food_logging.py` owns the draft, confirm, and pin flow for logging food.
   `food_ranking.py` ranks candidates as pure functions.
 - One module per MFP feature makes the web requests: `diary.py` (meals,
-  entries, adding and removing food), `day_completion.py`, `food_search.py`,
-  `measurements.py`, `water.py`, `notes.py`, and `exercise.py`. Each function
-  takes the client first. Request plumbing they share (URLs, headers, csrf pages, status checks)
+  entries, adding and removing food), `quick_add.py`, `day_completion.py`,
+  `food_search.py`, `measurements.py`, `water.py`, `notes.py`, and
+  `exercise.py`. Each function takes the client first. Request plumbing they share
+  (URLs, headers, csrf pages, status checks)
   lives in `mfp_web.py`, reading the diary and exercise tables (column names,
   numbers, where a section ends) lives in `diary_tables.py`, and matching a
   query to logged entries, shared by food and exercise deletes, lives in

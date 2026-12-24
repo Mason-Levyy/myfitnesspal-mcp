@@ -394,10 +394,11 @@ async def fitness_quick_add(
     date: YYYY-MM-DD (default today).
     carbohydrates, fat, protein: optional grams, 0 to 1000. MyFitnessPal can
     reserve Quick Add macros for Premium; if it refuses them nothing is
-    logged, so retry with calories only. Quick Add entries have no name.
+    logged, so retry with calories only. A Quick Add can't be given a name.
 
     Each call adds a new entry, so calling twice logs it twice. The result
-    lists `added_entries` (entry_id, meal, name) read back from the diary. An
+    lists `added_entries` (meal, name) read back from the diary; to remove one,
+    pass its name, which includes the calories, to fitness_delete_food. An
     error saying the diary could not be read back means the entry may exist:
     check with fitness_get_day before calling again.
     """

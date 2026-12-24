@@ -1,22 +1,15 @@
-import logging
 import math
-import re
 from datetime import date
 
-from lxml import html as lh
-
 from . import diary
-from .entry_matching import collapse_whitespace
-from .food_logging import NothingLogged, UnverifiedAdd
-from .mfp_web import api_headers, api_url, get_json, require_status, site_url
-
-logger = logging.getLogger(__name__)
+from .entry_matching import normalize_meal
+from .food_logging import NothingLogged, UnverifiedAdd, added_entries
+from .mfp_web import api_headers, require_status, site_url
 
 MAX_CALORIES = 10000
 MAX_MACRO_GRAMS = 1000
 MACROS = ("carbohydrates", "fat", "protein")
 DEFAULT_MEAL_NAMES = ("Breakfast", "Lunch", "Dinner", "Snacks")
-_QUICK_ADD_LINK = re.compile(r"/food/quick_add/(\d+)")
 
 
 class QuickAddRefused(ValueError):
@@ -57,9 +50,6 @@ def _number(value: float) -> int | float:
 
 
 def payload(day: date, meal_name: str, amounts: dict[str, float | None]) -> dict:
-    """The web app's own Quick Add sends macros as strings and energy as a
-        number in calories, all three macros always present (captured from the
-    X"""
     return {
         "items": [
             {
@@ -81,60 +71,15 @@ def payload(day: date, meal_name: str, amounts: dict[str, float | None]) -> dict
     }
 
 
-def profile_meal_names(client) -> list[str]:
-    """Not yet seen from a real account: when the profile has no meal list,
-    the caller falls back to the default names."""
-    url = api_url(client, f"users/{client.user_id}", fields=("diary_preferences",))
-    try:
-        item = (get_json(client, url) or {}).get("item") or {}
-    except Exception as exc:
-        logger.debug("profile meal names unavailable (%s)", type(exc).__name__)
-        return []
-    names = (item.get("diary_preferences") or {}).get("meal_names")
-    if (
-        isinstance(names, list)
-        and names
-        and all(isinstance(n, str) and n for n in names)
-    ):
-        return names
-    return []
-
-
-def api_meal_name(client, position: int, label: str) -> str:
+def api_meal_name(position: int, label: str) -> str:
     """The diary shows default meals translated, but the API takes the stored
     name: a French account's "Petit-déjeuner" is posted as "Breakfast"."""
-    names = profile_meal_names(client)
-    if position < len(names):
-        return names[position]
     for default in DEFAULT_MEAL_NAMES:
         if label.casefold() == default.casefold():
             return default
     if position < len(DEFAULT_MEAL_NAMES):
         return DEFAULT_MEAL_NAMES[position]
     return label
-
-
-def logged_entries(doc: lh.HtmlElement) -> list[dict]:
-    """Quick Add rows link to /food/quick_add/<id> rather than carrying the
-    data-food-entry-id that food rows have."""
-    entries = []
-    for position, label, row in diary.rows_by_meal(doc):
-        for anchor in row.xpath(".//a"):
-            entry_id = anchor.get("data-food-entry-id")
-            if entry_id is None:
-                match = _QUICK_ADD_LINK.search(anchor.get("href") or "")
-                entry_id = match.group(1) if match else None
-            if entry_id:
-                entries.append(
-                    {
-                        "entry_id": entry_id,
-                        "meal": label,
-                        "meal_position": position,
-                        "name": collapse_whitespace(anchor.text_content()),
-                    }
-                )
-                break
-    return entries
 
 
 def _post(client, body: dict, macros_given: bool) -> None:
@@ -163,9 +108,7 @@ def quick_add(client, day: date, meal: str, amounts: dict[str, float | None]) ->
     report exactly what MyFitnessPal added."""
     before, _ = diary.diary_page(client, day)
     position_text, label = diary.resolve_meal(before, meal)
-    position = int(position_text)
-    meal_name = api_meal_name(client, position, label)
-    known = {entry["entry_id"] for entry in logged_entries(before)}
+    meal_name = api_meal_name(int(position_text), label)
     macros_given = any(amounts[name] is not None for name in MACROS)
     _post(client, payload(day, meal_name, amounts), macros_given)
 
@@ -179,7 +122,7 @@ def quick_add(client, day: date, meal: str, amounts: dict[str, float | None]) ->
             "be added twice.",
             day,
         ) from exc
-    added = [entry for entry in logged_entries(after) if entry["entry_id"] not in known]
+    added = added_entries(before, after)
     if not added:
         raise NothingLogged(
             f"MyFitnessPal accepted the Quick Add but no new entry appeared in the "
@@ -191,11 +134,11 @@ def quick_add(client, day: date, meal: str, amounts: dict[str, float | None]) ->
         "date": day.isoformat(),
         "meal": label,
         **{name: amounts[name] for name in ("calories", *MACROS)},
-        "added_entries": [
-            {key: entry[key] for key in ("entry_id", "meal", "name")} for entry in added
-        ],
+        "added_entries": added,
     }
-    misplaced = [entry["meal"] for entry in added if entry["meal_position"] != position]
+    misplaced = [
+        entry["meal"] for entry in added if entry["meal"] != normalize_meal(label)
+    ]
     if misplaced:
         result["warning"] = (
             f"MyFitnessPal put the entry in {', '.join(misplaced)} instead of {label}"
