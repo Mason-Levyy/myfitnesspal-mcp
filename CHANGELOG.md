@@ -31,6 +31,11 @@ All notable changes to this project are documented here. The format follows
   `fitness_delete_food` and `fitness_modify_food` can find Quick Add entries,
   whose names include their calories so two in the same meal can be told
   apart.
+- `fitness_list_custom` lists your custom foods, saved meals and recipes
+  with their ids, servings and nutrition, and `fitness_log_custom` logs one
+  by name (a saved meal logs as its ingredients). None of these show up in
+  food search. `fitness_log_custom` takes `amount` and checks `quantity` the
+  same way as `fitness_log_food`.
 
 ### Changed
 

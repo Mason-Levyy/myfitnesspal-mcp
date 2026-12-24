@@ -181,7 +181,7 @@ def _chosen_serving(option: dict, serving: int | None) -> tuple[str, str | None]
     return servings[index]["weight_id"], servings[index]["label"]
 
 
-def _resolve_quantity(
+def resolve_quantity(
     food: dict,
     quantity: float | None,
     amount: str | float | None,
@@ -323,7 +323,7 @@ def log_from_draft(
 ) -> dict:
     check_amount_is_usable(quantity, amount)
     body, food = _draft_choice(store, draft_id, option, serving=serving, amount=amount)
-    resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
+    resolved = resolve_quantity(food, quantity, amount, body["quantity"])
     return _log_choice(
         client, store, body, food, quantity=resolved, meal=meal, day=day, pin=pin
     )
@@ -389,7 +389,7 @@ def log_by_query(
     check_amount_is_usable(quantity, amount)
     food, search_results = _unambiguous_food(client, store, query)
     if food:
-        resolved = _resolve_quantity(food, quantity, amount)
+        resolved = resolve_quantity(food, quantity, amount)
         result = log_exact(client, food, day, meal, quantity=resolved)
         return {**result, "source": food["source"]}
     draft = draft_food(
@@ -481,7 +481,7 @@ def modify_food(
         body, food = _draft_choice(
             store, draft_id, option, serving=serving, amount=amount
         )
-        resolved = _resolve_quantity(food, quantity, amount, body["quantity"])
+        resolved = resolve_quantity(food, quantity, amount, body["quantity"])
         return _replace_entry(
             client,
             day,
@@ -512,7 +512,7 @@ def modify_food(
             search_results=search_results,
         )
         return _replacement_choices(draft, amount)
-    resolved = _resolve_quantity(food, quantity, amount)
+    resolved = resolve_quantity(food, quantity, amount)
     result = _replace_entry(
         client,
         day,
