@@ -353,6 +353,26 @@ how other MyFitnessPal users find it in GitHub search and MCP directories. Bug
 reports and endpoint captures are just as welcome in
 [issues](https://github.com/Mason-Levyy/myfitnesspal-mcp/issues).
 
+## Thank you
+
+This project is a lot better because of the people who have pitched in. Thank
+you to:
+
+- [@steo-oc](https://github.com/steo-oc): exercise diary tools
+- [@GStanisic12](https://github.com/GStanisic12): water logging
+- [@Twaffles-Code](https://github.com/Twaffles-Code): meal matching
+- [@AliSakanak](https://github.com/AliSakanak): auto-refresh sign-in fix
+- [@coreyferreira](https://github.com/coreyferreira): logins that stay signed in
+- [@sachmaan](https://github.com/sachmaan): day goals, diary completion, and custom foods, saved meals and recipes
+- [@hecsanchez](https://github.com/hecsanchez): Quick Add
+- [@ARodrigues14](https://github.com/ARodrigues14): logging by weight or volume
+- [@leandroribeir0](https://github.com/leandroribeir0): kilogram weight fix
+- [@dsauerbrun](https://github.com/dsauerbrun): read-only tool labels
+- [@robertobasile84](https://github.com/robertobasile84): weight and volume servings for custom foods
+- [@OmarAlsaed01](https://github.com/OmarAlsaed01): bug reports and ideas
+
+And thanks to everyone who has opened an issue or helped someone else in one.
+
 ## Credits
 
 The sign-in and the diary, exercise, weight, and food-detail parsing started as
