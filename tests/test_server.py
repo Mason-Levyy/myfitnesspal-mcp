@@ -5,6 +5,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from myfitnesspal_mcp import diary, food_logging, mfp_client, server
+from myfitnesspal_mcp.entry_matching import NoMatchingEntry
 from myfitnesspal_mcp.store import Store
 
 
@@ -78,6 +79,56 @@ def test_run_with_refresh_states_reconnect_hint_once(monkeypatch):
     with pytest.raises(RuntimeError) as excinfo:
         asyncio.run(server.run_with_refresh(FakeContext(), op))
     assert str(excinfo.value) == mfp_client.RECONNECT_HINT
+
+
+def _expired_then(error):
+    attempts = []
+
+    def op(*_):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise mfp_client.NotConnectedError("session expired")
+        raise error
+
+    return op
+
+
+def test_an_error_after_a_successful_refresh_is_reported_as_itself(monkeypatch):
+    monkeypatch.setattr(server.refresh, "refresh_session", lambda: None)
+    error = NoMatchingEntry("no diary entry matching 'bananna'")
+    ctx = FakeContext()
+    with pytest.raises(NoMatchingEntry) as excinfo:
+        asyncio.run(server.run_with_refresh(ctx, _expired_then(error)))
+    assert excinfo.value is error
+    assert "Session refresh failed." not in ctx.messages
+
+
+def test_a_failed_refresh_asks_to_reconnect(monkeypatch):
+    def browser_fails():
+        raise TimeoutError("page load timed out")
+
+    monkeypatch.setattr(server.refresh, "refresh_session", browser_fails)
+    op = _expired_then(AssertionError("the call must not be retried"))
+    with pytest.raises(RuntimeError, match="uvx mfp-mcp auth.*page load timed out"):
+        asyncio.run(server.run_with_refresh(FakeContext(), op))
+
+
+def test_an_unconfirmed_add_after_a_refresh_still_updates_the_cached_day(monkeypatch):
+    day = datetime.date(2026, 7, 8)
+    refreshed_days = []
+
+    async def record_refresh(ctx, refreshed_day):
+        refreshed_days.append(refreshed_day)
+        return {}
+
+    monkeypatch.setattr(server.refresh, "refresh_session", lambda: None)
+    monkeypatch.setattr(server.mfp_client, "get_client", lambda: None)
+    monkeypatch.setattr(server, "get_store", lambda: None)
+    monkeypatch.setattr(server, "refresh_after_write", record_refresh)
+    error = food_logging.UnverifiedAdd("look at the day before logging again", day)
+    with pytest.raises(food_logging.UnverifiedAdd):
+        asyncio.run(server.add_with_session(FakeContext(), _expired_then(error)))
+    assert refreshed_days == [day]
 
 
 def test_run_with_refresh_does_not_retry_other_errors(monkeypatch):

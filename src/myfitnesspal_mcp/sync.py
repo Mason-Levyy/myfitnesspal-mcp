@@ -50,7 +50,8 @@ def nutrition_totals(foods: list[dict]) -> dict:
     return totals
 
 
-def refresh_day(store: Store, client, day: date) -> None:
+def refresh_day(store: Store, client, day: date, *, today: date | None = None) -> None:
+    today = today or date.today()
     logged = diary.read_day(client, day)
     key = day.isoformat()
 
@@ -76,7 +77,9 @@ def refresh_day(store: Store, client, day: date) -> None:
     with tolerating_failures(f"note fetch for {day}"):
         store.set_note(key, notes.get_note(client, day))
 
-    store.mark_diary_synced(key)
+    # Later entries would be missed if a day still in progress counted as synced.
+    if day < today:
+        store.mark_diary_synced(key)
 
 
 def poll(
@@ -113,7 +116,7 @@ def _sync_range(store: Store, client, start: date, end: date, today: date) -> No
 
     for day in days_to_fetch(cached, start, end, today):
         with tolerating_failures(f"sync for {day}"):
-            refresh_day(store, client, day)
+            refresh_day(store, client, day, today=today)
 
     with tolerating_failures("weight measurements"):
         weights = measurements.weight_history(client, start, last)
