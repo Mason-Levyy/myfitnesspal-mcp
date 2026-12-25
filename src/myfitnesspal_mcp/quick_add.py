@@ -4,7 +4,12 @@ from datetime import date
 from . import diary
 from .entry_matching import normalize_meal
 from .food_logging import NothingLogged, UnverifiedAdd, added_entries
-from .mfp_web import api_headers, require_status, site_url
+from .mfp_web import (
+    api_headers,
+    require_status,
+    require_website_session,
+    site_url,
+)
 
 MAX_CALORIES = 10000
 MAX_MACRO_GRAMS = 1000
@@ -94,6 +99,7 @@ def _post(client, body: dict, macros_given: bool) -> None:
             },
         ),
     )
+    require_website_session(resp)
     if resp.status_code in (400, 402, 422) and macros_given:
         raise QuickAddRefused(
             f"MyFitnessPal refused the Quick Add (HTTP {resp.status_code}). "

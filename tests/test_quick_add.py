@@ -303,3 +303,11 @@ def test_tool_schema_and_annotations():
         "fat",
         "protein",
     }
+
+
+@pytest.mark.parametrize("macros", [{}, {"protein": 20}])
+def test_a_lapsed_website_session_is_an_auth_error(qa_client, lapsed_session, macros):
+    qa_client.session.route("POST", "api/services/diary", lapsed_session)
+    with pytest.raises(RuntimeError, match="session has expired") as excinfo:
+        quick_add.quick_add(qa_client, DAY, "lunch", amounts(**macros))
+    assert server.mfp_client.is_auth_error(excinfo.value)

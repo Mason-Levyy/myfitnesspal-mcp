@@ -191,3 +191,13 @@ def test_weight_history_stops_when_a_page_repeats(client, make_response):
     history = measurements.weight_history(client, datetime.date(2026, 1, 1), TODAY)
     assert len(history) == 3
     assert len(client.session.calls) == 2
+
+
+def test_set_weight_treats_a_lapsed_website_session_as_an_auth_failure(
+    client, make_response, lapsed_session
+):
+    route_weight_put(client, make_response)
+    client.session.route("PUT", "api/user-measurements/measurements", lapsed_session)
+    with pytest.raises(RuntimeError, match="session has expired") as excinfo:
+        measurements.set_weight(client, TODAY, 80, "kg")
+    assert mfp_client.is_auth_error(excinfo.value)
