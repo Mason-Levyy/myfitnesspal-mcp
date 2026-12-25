@@ -4,10 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from myfitnesspal_mcp import mfp_client
+from myfitnesspal_mcp import config, mfp_client, server
 from myfitnesspal_mcp.store import Store
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _own_files(tmp_path, monkeypatch):
+    """Keeps tests away from the developer's own cache and saved login."""
+    monkeypatch.setattr(config, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(server, "_store", None)
 
 
 class FakeResponse:
