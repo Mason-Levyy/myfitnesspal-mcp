@@ -356,22 +356,14 @@ reports and endpoint captures are just as welcome in
 ## Thank you
 
 This project is a lot better because of the people who have pitched in. Thank
-you to:
+you to everyone who has contributed code:
 
-- [@steo-oc](https://github.com/steo-oc): exercise diary tools
-- [@GStanisic12](https://github.com/GStanisic12): water logging
-- [@Twaffles-Code](https://github.com/Twaffles-Code): meal matching
-- [@AliSakanak](https://github.com/AliSakanak): auto-refresh sign-in fix
-- [@coreyferreira](https://github.com/coreyferreira): logins that stay signed in
-- [@sachmaan](https://github.com/sachmaan): day goals, diary completion, and custom foods, saved meals and recipes
-- [@hecsanchez](https://github.com/hecsanchez): Quick Add
-- [@ARodrigues14](https://github.com/ARodrigues14): logging by weight or volume
-- [@leandroribeir0](https://github.com/leandroribeir0): kilogram weight fix
-- [@dsauerbrun](https://github.com/dsauerbrun): read-only tool labels
-- [@robertobasile84](https://github.com/robertobasile84): weight and volume servings for custom foods
-- [@OmarAlsaed01](https://github.com/OmarAlsaed01): bug reports and ideas
+[![Contributors to myfitnesspal-mcp](https://contrib.rocks/image?repo=Mason-Levyy/myfitnesspal-mcp)](https://github.com/Mason-Levyy/myfitnesspal-mcp/graphs/contributors)
 
-And thanks to everyone who has opened an issue or helped someone else in one.
+Thanks also to [@robertobasile84](https://github.com/robertobasile84), whose
+work is part of the custom food tools,
+[@OmarAlsaed01](https://github.com/OmarAlsaed01) for bug reports and ideas, and
+everyone else who has opened an issue or helped someone in one.
 
 ## Credits
 
