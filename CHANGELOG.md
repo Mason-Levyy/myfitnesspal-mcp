@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Added
 
 - `fitness_log_food` and `fitness_modify_food` take an optional `amount`
@@ -404,7 +406,8 @@ All notable changes to this project are documented here. The format follows
   auto-refresh, stdio and streamable HTTP transports. Published to PyPI as
   `mfp-mcp`.
 
-[Unreleased]: https://github.com/Mason-Levyy/myfitnesspal-mcp/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Mason-Levyy/myfitnesspal-mcp/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Mason-Levyy/myfitnesspal-mcp/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Mason-Levyy/myfitnesspal-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Mason-Levyy/myfitnesspal-mcp/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/Mason-Levyy/myfitnesspal-mcp/compare/v0.4.2...v0.4.3
