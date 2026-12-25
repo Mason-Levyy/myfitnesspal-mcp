@@ -1,4 +1,5 @@
 import datetime
+import math
 
 import pytest
 
@@ -480,20 +481,21 @@ def test_modify_converts_amount_for_a_draft_choice(banana_in_grams, store):
     assert _logged_quantity(banana_in_grams) == "1.5"
 
 
-def test_modify_rejects_an_unusable_amount_before_removing_anything(client, store):
+def test_modify_drafts_when_the_pin_cannot_take_the_amount(banana_details, store):
     store.set_pin("banana", "555", "77", "Banana", "1 medium")
-    with pytest.raises(ValueError, match="not a weight or volume"):
-        food_logging.modify_food(
-            client,
-            store,
-            TODAY,
-            "breakfast",
-            query="coffee",
-            new_query="banana",
-            amount="150 g",
-        )
-    assert _posts_to(client, "food/remove") == []
-    assert _food_adds(client) == []
+    result = food_logging.modify_food(
+        banana_details,
+        store,
+        TODAY,
+        "breakfast",
+        query="coffee",
+        new_query="banana",
+        amount="150 g",
+    )
+    assert result["needs_choice"] is True
+    assert "amount='150 g'" in result["next_step"]
+    assert _posts_to(banana_details, "food/remove") == []
+    assert _food_adds(banana_details) == []
 
 
 @pytest.fixture
@@ -719,3 +721,61 @@ def test_log_from_draft_rejects_quantity_and_amount_before_picking_a_serving(
             amount="150 ml",
         )
     assert _food_adds(banana_in_grams) == []
+
+
+@pytest.mark.parametrize("pinned_serving", [None, "1 cup", "1 slice"])
+def test_amount_the_pin_cannot_take_returns_a_draft_that_can(
+    banana_cup_first, store, pinned_serving
+):
+    if pinned_serving:
+        store.set_pin("banana", "111", "10", "Banana", pinned_serving)
+    result = food_logging.log_by_query(
+        banana_cup_first, store, "banana", TODAY, meal="lunch", amount="150 g"
+    )
+    assert result["needs_choice"] is True
+    assert _food_adds(banana_cup_first) == []
+
+    logged = food_logging.log_from_draft(
+        banana_cup_first, store, result["draft_id"], option=1, amount="150 g"
+    )
+    assert logged["serving"] == "100 g"
+    assert logged["quantity"] == 1.5
+
+
+@pytest.mark.parametrize("quantity", [0, -1, math.nan, math.inf])
+def test_modify_refuses_a_quantity_that_is_not_positive_before_removing_anything(
+    client, store, quantity
+):
+    store.set_pin("banana", "555", "77", "Banana", "100 g")
+    with pytest.raises(ValueError, match="quantity must be above 0"):
+        food_logging.modify_food(
+            client,
+            store,
+            TODAY,
+            "breakfast",
+            query="coffee",
+            new_query="banana",
+            quantity=quantity,
+        )
+    assert client.session.calls == []
+
+
+def test_draft_refuses_a_quantity_that_is_not_positive(client, store):
+    with pytest.raises(ValueError, match="quantity must be above 0"):
+        food_logging.draft_food(client, store, "banana", TODAY, quantity=0)
+    assert client.session.calls == []
+
+
+def test_modify_refuses_an_amount_too_small_to_log(client, store):
+    store.set_pin("flour", "555", "77", "Flour", "1 kg")
+    with pytest.raises(ValueError, match="'0.01 g' is too small"):
+        food_logging.modify_food(
+            client,
+            store,
+            TODAY,
+            "breakfast",
+            query="coffee",
+            new_query="flour",
+            amount="0.01 g",
+        )
+    assert _posts_to(client, "food/remove") == []

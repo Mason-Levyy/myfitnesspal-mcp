@@ -18,7 +18,9 @@ All notable changes to this project are documented here. The format follows
   kind of unit is chosen; the error lists the servings when none matches. A
   bare number such as `150` is rejected with a message asking for a unit,
   and so is an `amount` passed with `quantity`, both before any search or
-  draft. Omitting `amount` changes nothing.
+  draft. When logging by name and the remembered or matching food's serving
+  can't be converted, nothing is logged and a draft comes back to choose from.
+  Omitting `amount` changes nothing.
 - Food log results include `total`, the quantity times the serving (for
   example `"150 g"` or `"150 × 1 slice"`), and drafts show it on every
   serving when the quantity is not 1, so a model can see what is about to be
@@ -62,6 +64,9 @@ All notable changes to this project are documented here. The format follows
   and that a weight or volume such as `"150 g"` should be logged through
   `fitness_draft_food` with `amount`. Models may now draft instead of logging
   search results directly.
+- `fitness_log_food`, `fitness_modify_food` and `fitness_draft_food` refuse a
+  `quantity` that is zero or negative. Before, it was sent to MyFitnessPal, and
+  `fitness_modify_food` had already removed the old entry by then.
 - The read-only tools now declare `destructiveHint: false`, because Gemini
   listed them under "Write / delete" without it. In clients that group tools
   by annotations, they may move groups after upgrading, and some per-tool

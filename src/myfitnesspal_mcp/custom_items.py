@@ -15,7 +15,7 @@ from .entry_matching import (
 )
 from .mfp_client import is_auth_error
 from .mfp_web import api_headers, api_url, get_with_retry, json_headers, site_url
-from .serving_amount import check_amount_is_usable, serving_index_for_amount
+from .serving_amount import check_quantity_or_amount, serving_index_for_amount
 
 logger = logging.getLogger(__name__)
 
@@ -372,9 +372,7 @@ def log_custom(
     amount: str | float | None = None,
     serving: str | None = None,
 ) -> dict:
-    if quantity is not None and quantity <= 0:
-        raise ValueError(f"quantity must be above 0, not {quantity}")
-    check_amount_is_usable(quantity, amount)
+    check_quantity_or_amount(quantity, amount)
     rows = [row for plural in kinds(kind) for row in tab_rows(client, plural)]
     item = pick(rows, name)
     chosen = chosen_serving(item, serving, amount)

@@ -1,3 +1,4 @@
+import math
 import re
 
 _MEASURE = re.compile(r"(\d+(?:\.\d+)?|\.\d+)\s*([a-z]+(?: [a-z]+)?)(?:\(s\))?")
@@ -109,7 +110,11 @@ def check_quantity_is_plausible(quantity: float, serving_label: str | None) -> N
     )
 
 
-def check_amount_is_usable(quantity: float | None, amount: str | float | None) -> None:
+def check_quantity_or_amount(
+    quantity: float | None, amount: str | float | None = None
+) -> None:
+    if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
+        raise ValueError(f"quantity must be above 0, not {quantity:g}")
     if amount is None:
         return
     if quantity is not None:
@@ -135,6 +140,12 @@ def convert_weight(value: float, unit: str, target: str) -> float:
     return round(value * _UNITS[unit][1] / _UNITS[target][1], 4)
 
 
+def converts_to_servings(amount: str | float, serving_label: str | None) -> bool:
+    wanted = _parse(_as_text(amount))
+    per_serving = _parse(serving_label) if serving_label else None
+    return bool(wanted and per_serving and wanted[0] == per_serving[0])
+
+
 def quantity_for_amount(amount: str | float, serving_label: str | None) -> float:
     amount = _as_text(amount)
     wanted = _parse(amount)
@@ -158,4 +169,10 @@ def quantity_for_amount(amount: str | float, serving_label: str | None) -> float
             f"{serving_label!r} is a {per_serving[0]}. Pick a serving measured in "
             "the same kind of unit, or: " + _HOW_TO_RECOVER
         )
-    return round(wanted[1] / per_serving[1], 4)
+    quantity = round(wanted[1] / per_serving[1], 4)
+    if quantity == 0:
+        raise ValueError(
+            f"amount {amount!r} is too small to log as part of a {serving_label!r} "
+            "serving. Pick a smaller serving, or: " + _HOW_TO_RECOVER
+        )
+    return quantity
