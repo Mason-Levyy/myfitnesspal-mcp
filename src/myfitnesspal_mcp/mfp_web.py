@@ -6,6 +6,7 @@ from lxml import html as lh
 
 ORIGIN = "https://www.myfitnesspal.com"
 FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=UTF-8"
+MISSING_SESSION = "Missing HTTP header: Authorization"
 RETRY_STATUSES = (429, 500, 502, 503, 504)
 RETRY_ATTEMPTS = 3
 
@@ -85,7 +86,17 @@ def form_headers(
     return api_headers(client, extra)
 
 
+def require_website_session(resp) -> None:
+    """The website's /api routes swap the NextAuth session for their own
+    Authorization header, so once it lapses they answer 400, not 401. The
+    diary pages can keep working through remember_me."""
+    if resp.status_code == 400 and MISSING_SESSION in resp.text:
+        # is_auth_error matches "session", so this triggers a session refresh.
+        raise RuntimeError("the MyFitnessPal website session has expired")
+
+
 def require_status(resp, endpoint: str, accepted: tuple[int, ...]) -> None:
+    require_website_session(resp)
     if resp.status_code not in accepted:
         raise RuntimeError(f"MyFitnessPal {endpoint} returned HTTP {resp.status_code}")
 
@@ -112,6 +123,7 @@ def get_with_retry(
         if resp.status_code not in RETRY_STATUSES or attempt == RETRY_ATTEMPTS - 1:
             break
         time.sleep(0.5 * (attempt + 1))
+    require_website_session(resp)
     resp.raise_for_status()
     return resp
 

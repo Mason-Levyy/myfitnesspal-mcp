@@ -95,6 +95,10 @@ All notable changes to this project are documented here. The format follows
 - `fitness_log_weight` saved kilograms as pounds, so 80 kg became 36.3 kg.
   Weights already logged on a kilogram account stay wrong and need to be
   logged again.
+- When the saved login had partly expired, so that the diary still opened but
+  Quick Add, custom foods, saved meals and weight logging did not, the tools
+  reported a bare "HTTP 400" or suggested Quick Add macros need Premium. They
+  now refresh the session and retry, or say to sign in again.
 
 ## [0.6.0] - 2026-12-04
 

@@ -106,6 +106,17 @@ def diary_after_add(before_html, new_row=ADDED_ROW):
 
 
 @pytest.fixture
+def lapsed_session():
+    """What the website's /api routes answered on a real account whose NextAuth
+    session had expired."""
+    return FakeResponse(
+        status_code=400,
+        text='{"error":"validation/3","error_description":"Invalid request '
+        'received: Missing HTTP header: Authorization"}',
+    )
+
+
+@pytest.fixture
 def make_response():
     return FakeResponse
 

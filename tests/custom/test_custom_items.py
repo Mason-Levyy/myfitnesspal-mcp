@@ -454,3 +454,11 @@ def test_log_custom_tool_refreshes_the_day_when_nothing_was_added(
             )
         )
     assert refreshed_days == [datetime.date(2026, 7, 8)]
+
+
+@pytest.mark.parametrize("kind", ["foods", "meals"])
+def test_a_lapsed_website_session_is_an_auth_error(client, lapsed_session, kind):
+    client.session.route("GET", f"users/{kind}/mine", lapsed_session)
+    with pytest.raises(RuntimeError, match="session has expired") as excinfo:
+        custom_items.details(client, kind)
+    assert mfp_client.is_auth_error(excinfo.value)
