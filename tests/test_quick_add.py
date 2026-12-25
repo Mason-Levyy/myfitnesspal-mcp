@@ -113,8 +113,45 @@ def test_translated_meal_labels_resolve_to_stored_names(qa_client):
 
 
 def test_custom_meal_beyond_the_defaults_uses_its_label():
-    assert quick_add.api_meal_name(5, "Supplements") == "Supplements"
-    assert quick_add.api_meal_name(2, "dinner") == "Dinner"
+    labels = ["Breakfast", "Lunch", "dinner", "Snacks", "Supplements"]
+    assert quick_add.api_meal_name(4, labels) == "Supplements"
+    assert quick_add.api_meal_name(2, labels) == "Dinner"
+
+
+@pytest.mark.parametrize(
+    ("labels", "position"),
+    [
+        (["Breakfast", "Morning Snack", "Lunch", "Dinner"], 1),
+        (["Pre-workout", "Breakfast", "Lunch", "Dinner"], 0),
+        (["Breakfast", "Lunch", "Dinner", "Dessert"], 3),
+        (["Breakfast", "Morning Snack", "Lunch", "Afternoon Snack", "Dinner"], 3),
+    ],
+)
+def test_custom_meal_among_the_defaults_uses_its_label(labels, position):
+    assert quick_add.api_meal_name(position, labels) == labels[position]
+
+
+def test_a_translated_diary_that_shows_lunch_still_sends_the_stored_names():
+    labels = ["Ontbijt", "Lunch", "Avondeten", "Snacks"]
+    sent = [quick_add.api_meal_name(position, labels) for position in range(4)]
+    assert sent == ["Breakfast", "Lunch", "Dinner", "Snacks"]
+
+
+def test_quick_add_sends_a_custom_meal_that_sits_before_lunch(qa_client):
+    page = (
+        quick_add_html()
+        .replace("Petit-déjeuner", "Breakfast")
+        .replace("Déjeuner", "Morning Snack")
+        .replace("Dîner", "Lunch")
+    )
+    qa_client.session.route(
+        "GET",
+        "food/diary?date=",
+        diary_after_quick_add(page, meal_header="Morning Snack"),
+    )
+    result = quick_add.quick_add(qa_client, DAY, "morning snack", amounts())
+    assert posted_bodies(qa_client)[0]["items"][0]["meal_name"] == "Morning Snack"
+    assert "warning" not in result
 
 
 def test_unknown_meal_posts_nothing(qa_client):

@@ -6,8 +6,9 @@ from . import diary, food_search
 from .entry_matching import DiaryLookupError
 from .food_ranking import MacroTargets, normalize_query, rank_candidates
 from .serving_amount import (
-    check_amount_is_usable,
     check_quantity_is_plausible,
+    check_quantity_or_amount,
+    converts_to_servings,
     entry_total,
     quantity_for_amount,
     serving_index_for_amount,
@@ -133,6 +134,7 @@ def draft_food(
     limit: int = 10,
     search_results: list[dict] | None = None,
 ) -> dict:
+    check_quantity_or_amount(quantity)
     targets = targets or MacroTargets()
     targets.validate()
     pin = store.pin(query)
@@ -321,7 +323,7 @@ def log_from_draft(
     day: date | None = None,
     pin: bool = True,
 ) -> dict:
-    check_amount_is_usable(quantity, amount)
+    check_quantity_or_amount(quantity, amount)
     body, food = _draft_choice(store, draft_id, option, serving=serving, amount=amount)
     resolved = resolve_quantity(food, quantity, amount, body["quantity"])
     return _log_choice(
@@ -330,8 +332,11 @@ def log_from_draft(
 
 
 def _unambiguous_food(
-    client, store, query: str
+    client, store, query: str, amount: str | float | None
 ) -> tuple[dict | None, list[dict] | None]:
+    def usable(food: dict) -> bool:
+        return amount is None or converts_to_servings(amount, food["serving"])
+
     pin = store.pin(query)
     if pin:
         food = {
@@ -341,7 +346,7 @@ def _unambiguous_food(
             "serving": pin["serving"],
             "source": "pin",
         }
-        return food, None
+        return (food if usable(food) else None), None
     search_results = food_search.search_results(client, query)
     wanted_name = normalize_query(query)
     exact_by_food_id = {}
@@ -358,7 +363,7 @@ def _unambiguous_food(
         "serving": match["serving"],
         "source": "exact_match",
     }
-    return food, search_results
+    return (food if usable(food) else None), search_results
 
 
 def _amount_hint(amount: str | float | None) -> str:
@@ -386,8 +391,8 @@ def log_by_query(
     quantity: float | None = None,
     amount: str | float | None = None,
 ) -> dict:
-    check_amount_is_usable(quantity, amount)
-    food, search_results = _unambiguous_food(client, store, query)
+    check_quantity_or_amount(quantity, amount)
+    food, search_results = _unambiguous_food(client, store, query, amount)
     if food:
         resolved = resolve_quantity(food, quantity, amount)
         result = log_exact(client, food, day, meal, quantity=resolved)
@@ -474,7 +479,7 @@ def modify_food(
     option: int | None = None,
     serving: int | None = None,
 ) -> dict:
-    check_amount_is_usable(quantity, amount)
+    check_quantity_or_amount(quantity, amount)
     if draft_id is not None:
         if option is None:
             raise ValueError("option is required with draft_id")
@@ -499,7 +504,7 @@ def modify_food(
             ),
         )
     replacement_query = new_query or query
-    food, search_results = _unambiguous_food(client, store, replacement_query)
+    food, search_results = _unambiguous_food(client, store, replacement_query, amount)
     if food is None:
         draft = draft_food(
             client,

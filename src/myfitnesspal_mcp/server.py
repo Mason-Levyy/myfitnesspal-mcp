@@ -26,6 +26,7 @@ from . import (
     water,
 )
 from .food_ranking import MacroTargets
+from .serving_amount import check_quantity_or_amount
 from .store import Store, trend_column
 
 
@@ -297,8 +298,9 @@ async def fitness_log_food(
     quantity.
 
     With only `query`: logs a pinned food, or the single exact-name match;
-    otherwise nothing is logged and a draft is returned (needs_choice=true)
-    to pick from.
+    otherwise, or when `amount` can't be converted to that food's serving,
+    nothing is logged and a draft is returned (needs_choice=true) to pick
+    from.
 
     With food_id + weight_id (from fitness_search_food): logs exactly that
     item, `query` being its display name. Use it only for whole servings
@@ -349,6 +351,7 @@ async def fitness_log_food(
                     "draft_id + option + amount, or pass quantity (the number of "
                     "servings, never grams)"
                 )
+            check_quantity_or_amount(quantity)
             food = {
                 "food_id": food_id,
                 "weight_id": weight_id,
@@ -644,9 +647,10 @@ async def fitness_modify_food(
     to pick one. Of several identical duplicates, one is replaced.
     new_query: the food to add instead; omit to re-add `query` (e.g. to change
     quantity). The replacement is chosen like fitness_log_food's: a pinned
-    food or a single exact-name match is used directly; otherwise nothing is
-    changed and a draft comes back (needs_choice=true) — call again with the
-    same query plus draft_id + option (and optionally serving).
+    food or a single exact-name match is used directly; otherwise, or when
+    `amount` can't be converted to that food's serving, nothing is changed and
+    a draft comes back (needs_choice=true) — call again with the same query
+    plus draft_id + option (and optionally serving).
     meal: breakfast|lunch|dinner|snacks or any meal name on the account,
     used for both the delete and the add. quantity: servings, never grams or
     ml (default 1, or the draft's). amount: a weight or volume such as

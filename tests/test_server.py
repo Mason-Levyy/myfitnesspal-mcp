@@ -230,6 +230,16 @@ def test_log_food_with_explicit_ids(connected):
     assert kwargs["data"]["food_entry[weight_id]"] == "20"
 
 
+def test_log_food_with_explicit_ids_refuses_a_zero_quantity(connected):
+    with pytest.raises(ValueError, match="quantity must be above 0"):
+        asyncio.run(
+            server.fitness_log_food(
+                food_id="111", weight_id="20", quantity=0, date="2026-07-08"
+            )
+        )
+    assert not any(call[0] == "POST" for call in connected.session.calls)
+
+
 def posts_to(client, fragment):
     return [
         url

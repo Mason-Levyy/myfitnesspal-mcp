@@ -10,6 +10,9 @@ MAX_CALORIES = 10000
 MAX_MACRO_GRAMS = 1000
 MACROS = ("carbohydrates", "fat", "protein")
 DEFAULT_MEAL_NAMES = ("Breakfast", "Lunch", "Dinner", "Snacks")
+# A diary showing either of these isn't translated, so its other labels are the
+# stored names. Translated diaries can show "Lunch" and "Snacks" too.
+ENGLISH_ONLY_MEAL_NAMES = {"breakfast", "dinner"}
 
 
 class QuickAddRefused(ValueError):
@@ -71,15 +74,17 @@ def payload(day: date, meal_name: str, amounts: dict[str, float | None]) -> dict
     }
 
 
-def api_meal_name(position: int, label: str) -> str:
+def api_meal_name(position: int, labels: list[str]) -> str:
     """The diary shows default meals translated, but the API takes the stored
     name: a French account's "Petit-déjeuner" is posted as "Breakfast"."""
+    label = labels[position]
     for default in DEFAULT_MEAL_NAMES:
         if label.casefold() == default.casefold():
             return default
-    if position < len(DEFAULT_MEAL_NAMES):
-        return DEFAULT_MEAL_NAMES[position]
-    return label
+    shown = {other.casefold() for other in labels}
+    if position >= len(DEFAULT_MEAL_NAMES) or shown & ENGLISH_ONLY_MEAL_NAMES:
+        return label
+    return DEFAULT_MEAL_NAMES[position]
 
 
 def _post(client, body: dict, macros_given: bool) -> None:
@@ -108,7 +113,7 @@ def quick_add(client, day: date, meal: str, amounts: dict[str, float | None]) ->
     report exactly what MyFitnessPal added."""
     before, _ = diary.diary_page(client, day)
     position_text, label = diary.resolve_meal(before, meal)
-    meal_name = api_meal_name(int(position_text), label)
+    meal_name = api_meal_name(int(position_text), diary.meal_headers(before))
     macros_given = any(amounts[name] is not None for name in MACROS)
     _post(client, payload(day, meal_name, amounts), macros_given)
 

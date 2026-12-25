@@ -206,15 +206,16 @@ depends on MyFitnessPal's search order:
 
 A bare `fitness_log_food(query=...)` with nothing remembered logs only when
 exactly one result matches the name exactly; otherwise it logs nothing and
-returns a draft to choose from. Remembered choices live in the local cache
-(`fitness_list_food_pins`, `fitness_clear_food_pin`). Drafts expire after 24
-hours.
+returns a draft to choose from. A draft also comes back when you give an
+`amount` that the food's serving can't be converted to. Remembered choices live
+in the local cache (`fitness_list_food_pins`, `fitness_clear_food_pin`). Drafts
+expire after 24 hours.
 
 `fitness_modify_food` picks the replacement the same way, before deleting
-anything: a remembered food or a single exact-name match is used directly;
-otherwise the entry is left alone and a draft comes back — call
-`fitness_modify_food` again with the same `query` plus `draft_id` and
-`option`.
+anything: a remembered food or a single exact-name match is used directly if
+its serving can be converted to any `amount` you give; otherwise the entry is
+left alone and a draft comes back — call `fitness_modify_food` again with the
+same `query` plus `draft_id` and `option`.
 
 `fitness_log_food`, `fitness_delete_food`, and `fitness_modify_food` all take
 a `meal` argument the same way: `breakfast`/`lunch`/`dinner`/`snacks`, or the
