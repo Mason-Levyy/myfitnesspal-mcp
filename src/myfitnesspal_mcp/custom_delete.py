@@ -10,7 +10,7 @@ from .mfp_web import api_url, json_headers, require_status, site_json_headers, s
 
 
 def _delete_request(client, plural: str, item: dict):
-    item_id = item[KINDS[plural].id_field]
+    item_id = item["id"]
     if plural != "meals":
         url = api_url(client, f"{plural}/{item_id}")
         return client.session.delete(url, headers=json_headers(client))
@@ -22,7 +22,7 @@ def delete_custom(client, name: str, kind: str) -> dict:
     plural = single_kind(kind)
     items, problem = items_with_details(client, plural, tab_rows(client, plural))
     item = pick(items, name, exact_only=True)
-    if item[KINDS[plural].id_field] is None:
+    if item["id"] is None:
         raise NoSuchItem(
             f"couldn't find the MyFitnessPal id of {item['name']!r}, so nothing "
             f"was deleted ({problem or 'it is missing from the detail list'})"

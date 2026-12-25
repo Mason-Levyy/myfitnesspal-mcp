@@ -3,6 +3,7 @@ import datetime
 from pathlib import Path
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from myfitnesspal_mcp import custom_writes, diary, food_search, mfp_client, server
 
@@ -51,8 +52,27 @@ def posts(client, fragment):
     return [c for c in client.session.calls if c[0] == "POST" and fragment in c[1]]
 
 
-def create(client, kind, name, **fields):
-    return custom_writes.create_custom(client, kind, name, day=TODAY, **fields)
+def create_food(client, name, nutrition=OAT_BAR_NUTRITION, **fields):
+    return custom_writes.create_food(
+        client, name, custom_writes.FoodNutrition(**nutrition), **fields
+    )
+
+
+def create_meal(client, name, meal="breakfast"):
+    return custom_writes.create_meal(client, name, TODAY, meal)
+
+
+def create_recipe(client, *ingredients, name="Bread", servings=1):
+    return custom_writes.create_recipe(
+        client,
+        name,
+        servings,
+        [custom_writes.RecipeIngredient(**ingredient) for ingredient in ingredients],
+    )
+
+
+def call_tool(tool, /, **arguments):
+    return asyncio.run(server.mcp.call_tool(tool, arguments))
 
 
 @pytest.fixture
@@ -66,11 +86,9 @@ def food_api(client, make_response):
 
 def test_create_food_posts_a_private_v2_food(food_api):
     client = food_api
-    result = create(
+    result = create_food(
         client,
-        "food",
         "Oat bar",
-        nutrition=OAT_BAR_NUTRITION,
         brand="Home",
         serving_unit="bar",
     )
@@ -105,7 +123,7 @@ def test_create_food_refuses_a_name_already_used(food_api, make_response, my_foo
         make_response(json_data=[my_food("5", "Home", "Oat  Bar", 210)]),
     )
     with pytest.raises(custom_writes.InvalidItem, match="'Home - Oat Bar' already"):
-        create(food_api, "food", "oat bar", nutrition=OAT_BAR_NUTRITION, brand="home")
+        create_food(food_api, "oat bar", brand="home")
     assert not posts(food_api, "v2/foods")
 
 
@@ -117,24 +135,14 @@ def test_create_food_allows_the_same_name_under_another_brand(
         "api/services/users/foods/mine",
         make_response(json_data=[my_food("5", "Store", "Oat bar", 210)]),
     )
-    create(food_api, "food", "Oat bar", nutrition=OAT_BAR_NUTRITION, brand="Home")
+    create_food(food_api, "Oat bar", brand="Home")
     assert len(posts(food_api, "v2/foods")) == 1
 
 
-def test_create_food_refuses_a_zero_or_non_numeric_serving_size(client):
-    with pytest.raises(ValueError, match="serving_size must be above zero"):
-        create(client, "food", "Bar", nutrition=OAT_BAR_NUTRITION, serving_size=0)
-    with pytest.raises(ValueError, match="serving_size must be above zero"):
-        create(client, "food", "Bar", nutrition=OAT_BAR_NUTRITION, serving_size="2")
-    assert not client.session.calls
-
-
 def test_create_food_adds_a_weight_or_volume_serving(food_api):
-    create(
+    create_food(
         food_api,
-        "food",
         "Oat bar",
-        nutrition=OAT_BAR_NUTRITION,
         serving_unit="bar",
         serving_amount="40 grams",
     )
@@ -145,50 +153,11 @@ def test_create_food_adds_a_weight_or_volume_serving(food_api):
     ]
 
 
-@pytest.mark.parametrize("amount", ["40", "a handful", "0 g", 40])
+@pytest.mark.parametrize("amount", ["40", "a handful", "0 g"])
 def test_create_food_refuses_an_unreadable_serving_amount(client, amount):
     with pytest.raises(ValueError, match="could not read serving_amount"):
-        create(
-            client, "food", "Bar", nutrition=OAT_BAR_NUTRITION, serving_amount=amount
-        )
+        create_food(client, "Bar", serving_amount=amount)
     assert client.session.calls == []
-
-
-def test_create_food_rejects_missing_negative_or_unknown_values(client):
-    macros = {"calories": 1, "protein": 0, "carbs": 0, "fat": 0}
-    with pytest.raises(ValueError, match="name is required"):
-        create(client, "food", "  ", nutrition=macros)
-    with pytest.raises(ValueError, match="nutrition.calories"):
-        create(client, "food", "Bar", nutrition={**macros, "calories": -5})
-    with pytest.raises(ValueError, match="nutrition.protein"):
-        create(client, "food", "Bar", nutrition={"calories": 1})
-    with pytest.raises(ValueError, match="unknown nutrition keys"):
-        create(client, "food", "Bar", nutrition={**macros, "kcal": 1})
-    assert not client.session.calls
-
-
-@pytest.mark.parametrize(
-    "bad", [{"calories": "200"}, {"fiber": "4"}, {"sodium": -1}, {"fat": True}]
-)
-def test_create_food_names_a_nutrient_that_is_not_a_number(client, bad):
-    macros = {"calories": 200, "protein": 9, "carbs": 30, "fat": 7}
-    key = next(iter(bad))
-    with pytest.raises(ValueError, match=f"nutrition.{key} must be a number"):
-        create(client, "food", "Bar", nutrition={**macros, **bad})
-    assert not client.session.calls
-
-
-def test_create_refuses_arguments_for_another_kind(client):
-    with pytest.raises(ValueError, match="servings don't apply to kind='food'"):
-        create(client, "food", "Bar", nutrition=OAT_BAR_NUTRITION, servings=2)
-    with pytest.raises(ValueError, match="nutrition don't apply to kind='meal'"):
-        create(client, "meal", "Plate", meal="lunch", nutrition=OAT_BAR_NUTRITION)
-    assert not client.session.calls
-
-
-def test_create_needs_one_kind(client):
-    with pytest.raises(ValueError, match="kind must be one of: food, meal, recipe"):
-        create(client, "all", "Bar")
 
 
 @pytest.fixture
@@ -208,20 +177,14 @@ def meal_saving(client, make_response):
 
 
 def test_create_meal_saves_a_diary_meal_and_confirms_it(meal_saving):
-    result = create(meal_saving, "meal", "Office breakfast", meal="breakfast")
+    result = create_meal(meal_saving, "Office breakfast")
     assert result["kind"] == "meal"
-    assert result["meal_id"] == 77
+    assert result["id"] == 77
     _, _, kwargs = posts(meal_saving, "meal/create")[-1]
     assert kwargs["data"]["meal[description]"] == "Office breakfast"
     assert kwargs["data"]["authenticity_token"] == "MEALFORMTOKEN"
     page = [url for m, url, _ in meal_saving.session.calls if "meal/new" in url][-1]
     assert "meal=0" in page and "date=2026-07-08" in page
-
-
-def test_create_meal_needs_a_diary_meal(meal_saving):
-    with pytest.raises(ValueError, match="needs `meal`"):
-        create(meal_saving, "meal", "Office breakfast")
-    assert not posts(meal_saving, "meal/create")
 
 
 def test_create_meal_finds_a_custom_meal_by_name(
@@ -232,7 +195,7 @@ def test_create_meal_finds_a_custom_meal_by_name(
     )
     doc = diary.diary_page(meal_saving, TODAY)[0]
     position, header = diary.resolve_meal(doc, diary.meal_headers(doc)[1])
-    custom_writes.create_meal(meal_saving, "Office breakfast", TODAY, header)
+    create_meal(meal_saving, "Office breakfast", header)
     page = [url for m, url, _ in meal_saving.session.calls if "meal/new" in url][-1]
     assert f"meal={position}" in page
 
@@ -272,10 +235,10 @@ def full_meal_list(meal_saving, make_response, my_foods_tab, paged):
 
 def test_create_meal_still_works_when_the_saved_meal_list_is_cut_off(full_meal_list):
     client = full_meal_list("Meal 1", "Meal 2")
-    result = create(client, "meal", "Office breakfast", meal="breakfast")
+    result = create_meal(client, "Office breakfast")
     assert result == {
         "kind": "meal",
-        "meal_id": None,
+        "id": None,
         "name": "Office breakfast",
         "ingredients": None,
     }
@@ -285,7 +248,7 @@ def test_create_meal_still_works_when_the_saved_meal_list_is_cut_off(full_meal_l
 def test_create_meal_finds_a_duplicate_past_the_cut_off_list(full_meal_list):
     client = full_meal_list("Meal 1", "Office Breakfast")
     with pytest.raises(custom_writes.InvalidItem, match="'Office Breakfast' already"):
-        create(client, "meal", "office breakfast", meal="breakfast")
+        create_meal(client, "office breakfast")
     assert not posts(client, "meal/create")
 
 
@@ -316,15 +279,14 @@ def recipe_lines(client):
 
 
 def test_create_recipe_uses_named_servings(recipe_api):
-    result = create(
+    result = create_recipe(
         recipe_api,
-        "recipe",
-        "Banana bread",
+        {"external_id": "999", "quantity": 3, "serving": "cup"},
+        name="Banana bread",
         servings=8,
-        ingredients=[{"external_id": "999", "quantity": 3, "serving": "cup"}],
     )
     assert result["kind"] == "recipe"
-    assert result["recipe_id"] == "7002"
+    assert result["id"] == "7002"
     assert result["nutrition_per_serving"]["calories"] == 200.0
     item = recipe_lines(recipe_api)
     assert item["name"] == "Banana bread"
@@ -344,9 +306,7 @@ def test_create_recipe_uses_named_servings(recipe_api):
 
 
 def test_create_recipe_prefers_an_exact_serving(recipe_api):
-    custom_writes.create_recipe(
-        recipe_api, "Bread", 1, [{"external_id": "999", "serving": "MEDIUM"}]
-    )
+    create_recipe(recipe_api, {"external_id": "999", "serving": "MEDIUM"})
     line = recipe_lines(recipe_api)["ingredients"][0]
     assert line["serving_size"]["unit"] == "medium"
     assert line["servings"] == 1
@@ -360,18 +320,14 @@ def test_create_recipe_tells_servings_in_the_same_unit_apart(recipe_api, make_re
     food = {"item": {**BANANA_FOOD["item"], "serving_sizes": sizes}}
     recipe_api.session.route("GET", "v2/foods/999", make_response(json_data=food))
     with pytest.raises(custom_writes.InvalidItem, match="several.*1 gram; 100 gram"):
-        custom_writes.create_recipe(
-            recipe_api, "Bread", 1, [{"external_id": "999", "serving": "gram"}]
-        )
-    custom_writes.create_recipe(
-        recipe_api, "Bread", 1, [{"external_id": "999", "serving": "100 gram"}]
-    )
+        create_recipe(recipe_api, {"external_id": "999", "serving": "gram"})
+    create_recipe(recipe_api, {"external_id": "999", "serving": "100 gram"})
     assert recipe_lines(recipe_api)["ingredients"][0]["serving_size"] == sizes[1]
 
 
 def test_create_recipe_needs_a_serving_when_a_food_has_several(recipe_api):
     with pytest.raises(custom_writes.InvalidItem, match="1 medium; 1 cup, sliced"):
-        custom_writes.create_recipe(recipe_api, "Bread", 1, [{"external_id": "999"}])
+        create_recipe(recipe_api, {"external_id": "999"})
     assert not posts(recipe_api, "v2/recipes")
 
 
@@ -383,7 +339,7 @@ def test_create_recipe_takes_a_foods_only_serving(recipe_api, make_response):
         }
     }
     recipe_api.session.route("GET", "v2/foods/999", make_response(json_data=only))
-    custom_writes.create_recipe(recipe_api, "Bread", 1, [{"external_id": "999"}])
+    create_recipe(recipe_api, {"external_id": "999"})
     assert (
         recipe_lines(recipe_api)["ingredients"][0]["serving_size"]["unit"] == "medium"
     )
@@ -392,63 +348,22 @@ def test_create_recipe_takes_a_foods_only_serving(recipe_api, make_response):
 def test_create_recipe_rejects_an_unknown_external_id(recipe_api, make_response):
     recipe_api.session.route("GET", "v2/foods/31337", make_response(status_code=404))
     with pytest.raises(custom_writes.InvalidItem, match="fitness_search_food"):
-        custom_writes.create_recipe(
-            recipe_api, "Mystery", 1, [{"external_id": "31337"}]
-        )
+        create_recipe(recipe_api, {"external_id": "31337"}, name="Mystery")
     assert not posts(recipe_api, "v2/recipes")
 
 
 def test_create_recipe_unknown_serving_lists_the_choices(recipe_api):
     with pytest.raises(custom_writes.InvalidItem, match="matches no serving"):
-        custom_writes.create_recipe(
-            recipe_api, "Bread", 1, [{"external_id": "999", "serving": "tablespoon"}]
-        )
+        create_recipe(recipe_api, {"external_id": "999", "serving": "tablespoon"})
     assert not posts(recipe_api, "v2/recipes")
 
 
 def test_create_recipe_refuses_a_duplicate_name(recipe_api, make_response, recipes_api):
     recipe_api.session.route("GET", "v2/recipes", make_response(json_data=recipes_api))
     with pytest.raises(custom_writes.InvalidItem, match="already exists"):
-        custom_writes.create_recipe(
-            recipe_api, "turkey chili", 4, [{"external_id": "999"}]
+        create_recipe(
+            recipe_api, {"external_id": "999"}, name="turkey chili", servings=4
         )
-
-
-def test_create_recipe_refuses_an_ingredient_quantity_that_is_not_positive(recipe_api):
-    with pytest.raises(ValueError, match="quantity must be above 0"):
-        custom_writes.create_recipe(
-            recipe_api,
-            "Bread",
-            1,
-            [{"external_id": "999", "serving": "cup", "quantity": 0}],
-        )
-    assert not posts(recipe_api, "v2/recipes")
-
-
-def test_create_recipe_counts_a_null_ingredient_quantity_as_one(recipe_api):
-    custom_writes.create_recipe(
-        recipe_api,
-        "Bread",
-        1,
-        [{"external_id": "999", "serving": "cup", "quantity": None}],
-    )
-    assert recipe_lines(recipe_api)["ingredients"][0]["servings"] == 1
-
-
-def test_create_recipe_refuses_a_non_numeric_quantity_before_any_request(recipe_api):
-    for quantity in ("two", True):
-        with pytest.raises(ValueError, match="quantity must be above 0"):
-            custom_writes.create_recipe(
-                recipe_api, "Bread", 1, [{"external_id": "999", "quantity": quantity}]
-            )
-    assert not [c for c in recipe_api.session.calls if "v2/foods/999" in c[1]]
-
-
-def test_create_recipe_needs_ingredients_and_servings(client):
-    with pytest.raises(ValueError, match="at least one ingredient"):
-        custom_writes.create_recipe(client, "Empty", 2, [])
-    with pytest.raises(ValueError, match="servings"):
-        custom_writes.create_recipe(client, "Zero", 0, [{"external_id": "1"}])
 
 
 def test_search_food_returns_the_external_id(client):
@@ -457,19 +372,90 @@ def test_search_food_returns_the_external_id(client):
     assert candidate["external_id"] == "999"
 
 
-def test_create_custom_tool_passes_its_arguments(food_api, monkeypatch):
-    client = food_api
-    monkeypatch.setattr(server.mfp_client, "get_client", lambda: client)
-    result = asyncio.run(
-        server.fitness_create_custom(
-            kind="food",
-            name="Oat bar",
-            nutrition=OAT_BAR_NUTRITION,
-            serving_unit="bar",
-            serving_amount="40 g",
+@pytest.mark.parametrize("create", [create_food, create_meal, create_recipe])
+def test_create_refuses_a_blank_name(client, create):
+    with pytest.raises(ValueError, match="name is required"):
+        create(client, name="  ")
+    assert not client.session.calls
+
+
+def test_create_food_refuses_a_blank_serving_unit(client):
+    with pytest.raises(ValueError, match="serving_unit can't be blank"):
+        create_food(client, "Bar", serving_unit=" ")
+    assert not client.session.calls
+
+
+@pytest.fixture
+def no_client(monkeypatch):
+    def fail():
+        raise AssertionError("arguments must be checked before connecting")
+
+    monkeypatch.setattr(server.mfp_client, "get_client", fail)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"nutrition": {**OAT_BAR_NUTRITION, "calories": -5}}, "nutrition.calories"),
+        ({"nutrition": {**OAT_BAR_NUTRITION, "sodium": -1}}, "nutrition.sodium"),
+        ({"nutrition": {**OAT_BAR_NUTRITION, "kcal": 1}}, "nutrition.kcal"),
+        ({"nutrition": {"calories": 1}}, "nutrition.protein"),
+        ({"nutrition": OAT_BAR_NUTRITION, "serving_size": 0}, "serving_size"),
+    ],
+)
+def test_create_custom_food_tool_names_the_bad_argument(no_client, arguments, message):
+    with pytest.raises(ToolError, match=message):
+        call_tool("fitness_create_custom_food", name="Bar", **arguments)
+
+
+@pytest.mark.parametrize(
+    ("ingredients", "message"),
+    [
+        ([], "ingredients"),
+        ([{"external_id": "999", "amount": "150 g"}], "ingredients.0.amount"),
+        ([{"external_id": "999", "quantity": 0}], "ingredients.0.quantity"),
+        ([{"external_id": "999", "quantity": "two"}], "ingredients.0.quantity"),
+        ([{"external_id": "999"}, {"quantity": 1}], "ingredients.1.external_id"),
+    ],
+)
+def test_create_recipe_tool_names_the_bad_ingredient(no_client, ingredients, message):
+    with pytest.raises(ToolError, match=message):
+        call_tool(
+            "fitness_create_recipe", name="Bread", servings=2, ingredients=ingredients
         )
+
+
+def test_create_custom_food_tool_saves_the_food(food_api, monkeypatch):
+    monkeypatch.setattr(server.mfp_client, "get_client", lambda: food_api)
+    call_tool(
+        "fitness_create_custom_food",
+        name="Oat bar",
+        nutrition=OAT_BAR_NUTRITION,
+        serving_unit="bar",
+        serving_amount="40 g",
     )
-    assert result["ok"] is True
-    assert result["name"] == "Home - Oat bar"
-    item = posts(client, "v2/foods")[-1][2]["json"]["items"][0]
+    item = posts(food_api, "v2/foods")[-1][2]["json"]["items"][0]
+    assert item["nutritional_contents"]["carbohydrates"] == 30
     assert [size["unit"] for size in item["serving_sizes"]] == ["bar", "g"]
+
+
+def test_create_saved_meal_tool_saves_the_diary_meal(meal_saving, monkeypatch):
+    monkeypatch.setattr(server.mfp_client, "get_client", lambda: meal_saving)
+    call_tool(
+        "fitness_create_saved_meal",
+        name="Office breakfast",
+        meal="breakfast",
+        date="2026-07-08",
+    )
+    assert len(posts(meal_saving, "meal/create")) == 1
+
+
+def test_create_recipe_tool_takes_a_numeric_external_id(recipe_api, monkeypatch):
+    monkeypatch.setattr(server.mfp_client, "get_client", lambda: recipe_api)
+    call_tool(
+        "fitness_create_recipe",
+        name="Bread",
+        servings=2,
+        ingredients=[{"external_id": 999, "serving": "cup"}],
+    )
+    assert recipe_lines(recipe_api)["ingredients"][0]["servings"] == 1

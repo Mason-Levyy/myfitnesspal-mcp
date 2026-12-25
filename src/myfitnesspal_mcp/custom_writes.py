@@ -1,15 +1,10 @@
 from datetime import date
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import diary
-from .custom_items import (
-    KINDS,
-    MACRO_KEYS,
-    ListCutOff,
-    nutrition_per,
-    shown_name,
-    single_kind,
-    tab_rows,
-)
+from .custom_items import KINDS, ListCutOff, nutrition_per, shown_name, tab_rows
 from .entry_matching import (
     DiaryLookupError,
     collapse_whitespace,
@@ -27,19 +22,44 @@ from .mfp_web import (
 )
 from .serving_amount import measure
 
-OPTIONAL_NUTRIENTS = ("fiber", "sugar", "sodium", "saturated_fat")
+Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+PositiveAmount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+class FoodNutrition(BaseModel):
+    """Per serving, in grams, except calories and sodium (mg)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    calories: Amount
+    protein: Amount
+    carbs: Amount
+    fat: Amount
+    fiber: Amount | None = None
+    sugar: Amount | None = None
+    sodium: Amount | None = None
+    saturated_fat: Amount | None = None
+
+
+class RecipeIngredient(BaseModel):
+    """One food in a recipe: `quantity` of the food's `serving`."""
+
+    model_config = ConfigDict(extra="forbid", coerce_numbers_to_str=True)
+
+    external_id: Annotated[str, Field(min_length=1)]
+    quantity: PositiveAmount = 1
+    serving: str | None = None
 
 
 class InvalidItem(DiaryLookupError):
     pass
 
 
-def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _positive(value) -> bool:
-    return _number(value) and value > 0
+def _required_name(name: str) -> str:
+    title = collapse_whitespace(name)
+    if not title:
+        raise ValueError("name is required")
+    return title
 
 
 def _named_items(client, plural: str) -> list[tuple[str, dict]]:
@@ -59,10 +79,10 @@ def _existing(client, plural: str, title: str) -> tuple[str, dict] | None:
     return None
 
 
-def _serving_measure(serving_amount) -> list[tuple[float, str]]:
+def _serving_measure(serving_amount: str | None) -> list[tuple[float, str]]:
     if serving_amount is None:
         return []
-    measured = measure(serving_amount) if isinstance(serving_amount, str) else None
+    measured = measure(serving_amount)
     if measured is None:
         raise ValueError(
             f"could not read serving_amount {serving_amount!r}: it is the weight or "
@@ -89,47 +109,34 @@ def _food_item(
     return item
 
 
-def _food_nutrition(nutrition: dict | None) -> dict:
-    given = nutrition or {}
-    unknown = set(given) - set(MACRO_KEYS) - set(OPTIONAL_NUTRIENTS)
-    if unknown:
-        raise ValueError(
-            f"unknown nutrition keys {sorted(unknown)}; use "
-            f"{', '.join(MACRO_KEYS + OPTIONAL_NUTRIENTS)}"
-        )
-    for key in MACRO_KEYS:
-        if given.get(key) is None:
-            raise ValueError(f"nutrition.{key} is required and must be zero or more")
-    for key, value in given.items():
-        if value is not None and (not _number(value) or value < 0):
-            raise ValueError(
-                f"nutrition.{key} must be a number, zero or more, not {value!r}"
-            )
+def _nutritional_contents(nutrition: FoodNutrition) -> dict:
+    given = nutrition.model_dump(exclude_none=True)
     return {
-        "energy": {"unit": "calories", "value": given["calories"]},
-        "protein": given["protein"],
-        "carbohydrates": given["carbs"],
-        "fat": given["fat"],
-        **{key: given[key] for key in OPTIONAL_NUTRIENTS if given.get(key) is not None},
+        "energy": {"unit": "calories", "value": given.pop("calories")},
+        "carbohydrates": given.pop("carbs"),
+        **given,
     }
 
 
 def create_food(
     client,
     name: str,
-    nutrition: dict | None,
+    nutrition: FoodNutrition,
     *,
     brand: str | None = None,
     serving_size: float = 1,
     serving_unit: str = "serving",
     serving_amount: str | None = None,
 ) -> dict:
-    unit = collapse_whitespace(serving_unit or "")
-    if not _positive(serving_size) or not unit:
-        raise ValueError("serving_size must be above zero and serving_unit set")
+    title = _required_name(name)
+    unit = collapse_whitespace(serving_unit)
+    if not unit:
+        raise ValueError("serving_unit can't be blank")
     sizes = [(serving_size, unit), *_serving_measure(serving_amount)]
     brand_name = collapse_whitespace(brand or "")
-    item = _food_item(name, _food_nutrition(nutrition), brand_name or None, sizes)
+    item = _food_item(
+        title, _nutritional_contents(nutrition), brand_name or None, sizes
+    )
     taken = _existing(client, "foods", shown_name(item))
     if taken:
         raise InvalidItem(f"a custom food named {taken[0]!r} already exists")
@@ -139,6 +146,7 @@ def create_food(
     require_status(resp, "/v2/foods", (200, 201))
     made = resp.json()["items"][0]
     return {
+        "kind": "food",
         "id": made.get("id"),
         "version": made.get("version"),
         "name": shown_name(made),
@@ -156,7 +164,8 @@ def _meal_form_fields(client, page_url: str) -> dict:
     }
 
 
-def create_meal(client, title: str, day: date, meal: str) -> dict:
+def create_meal(client, name: str, day: date, meal: str) -> dict:
+    title = _required_name(name)
     taken = _existing(client, "meals", title)
     if taken:
         raise InvalidItem(f"a saved meal named {taken[0]!r} already exists")
@@ -181,16 +190,19 @@ def create_meal(client, title: str, day: date, meal: str) -> dict:
     saved = _existing(client, "meals", title)
     if saved is None:
         raise InvalidItem(f"MyFitnessPal did not save the meal {title!r}")
-    name, details = saved
+    saved_name, details = saved
     ingredients = details["ingredients"]
     return {
-        "meal_id": details["meal_id"],
-        "name": name,
+        "kind": "meal",
+        "id": details["id"],
+        "name": saved_name,
         "ingredients": ingredients and [food["name"] for food in ingredients],
     }
 
 
-def _ingredient_serving(external_id: str, sizes: list[dict], wanted) -> dict:
+def _ingredient_serving(
+    external_id: str, sizes: list[dict], wanted: str | None
+) -> dict:
     labelled = [{**size, "label": serving_label(size)} for size in sizes]
     choices = "; ".join(size["label"] for size in labelled)
     if not wanted:
@@ -200,28 +212,17 @@ def _ingredient_serving(external_id: str, sizes: list[dict], wanted) -> dict:
             f"food {external_id} has several serving sizes; name one as "
             f"`serving`: {choices}"
         )
-    found = matching(labelled, str(wanted), "unit")
+    found = matching(labelled, wanted, "unit")
     if len(found) != 1:
-        found = matching(labelled, str(wanted), "label") or found
+        found = matching(labelled, wanted, "label") or found
     if len(found) == 1:
         return found[0]
     problem = "matches several servings" if found else "matches no serving"
     raise InvalidItem(f"{wanted!r} {problem} of food {external_id}: {choices}")
 
 
-def _recipe_line(client, ingredient: dict) -> dict:
-    external_id = str(ingredient.get("external_id") or "")
-    if not external_id:
-        raise InvalidItem(
-            "each ingredient needs an external_id from a fitness_search_food result"
-        )
-    quantity = ingredient.get("quantity")
-    if quantity is None:
-        quantity = 1
-    if not _positive(quantity):
-        raise ValueError(
-            f"ingredient {external_id} quantity must be above 0, not {quantity!r}"
-        )
+def _recipe_line(client, ingredient: RecipeIngredient) -> dict:
+    external_id = ingredient.external_id
     resp = client.session.get(
         api_url(client, f"foods/{external_id}", fields=("serving_sizes",)),
         headers=json_headers(client),
@@ -236,7 +237,7 @@ def _recipe_line(client, ingredient: dict) -> dict:
     sizes = food.get("serving_sizes") or []
     if not sizes:
         raise InvalidItem(f"food {external_id} has no serving sizes to measure it by")
-    chosen = _ingredient_serving(external_id, sizes, ingredient.get("serving"))
+    chosen = _ingredient_serving(external_id, sizes, ingredient.serving)
     return {
         "food": {"id": food["id"], "version": food["version"]},
         "serving_size": {
@@ -244,17 +245,14 @@ def _recipe_line(client, ingredient: dict) -> dict:
             "unit": chosen["unit"],
             "nutrition_multiplier": chosen["nutrition_multiplier"],
         },
-        "servings": quantity,
+        "servings": ingredient.quantity,
     }
 
 
 def create_recipe(
-    client, title: str, servings: float | None, ingredients: list[dict] | None
+    client, name: str, servings: float, ingredients: list[RecipeIngredient]
 ) -> dict:
-    if not _positive(servings):
-        raise ValueError("servings must be above zero")
-    if not ingredients:
-        raise ValueError("a recipe needs at least one ingredient")
+    title = _required_name(name)
     taken = _existing(client, "recipes", title)
     if taken:
         raise InvalidItem(f"a recipe named {taken[0]!r} already exists")
@@ -268,41 +266,10 @@ def create_recipe(
     made_servings = made.get("servings") or servings
     contents = made.get("nutritional_contents") or {}
     return {
-        "recipe_id": made.get("id"),
+        "kind": "recipe",
+        "id": made.get("id"),
         "name": collapse_whitespace(made.get("name") or title),
         "servings": made_servings,
         "nutrition_total": nutrition_per(contents),
         "nutrition_per_serving": nutrition_per(contents, made_servings),
     }
-
-
-def create_custom(client, kind: str, name: str, *, day: date, **fields) -> dict:
-    plural = single_kind(kind)
-    allowed = KINDS[plural].create_fields
-    stray = {key for key, value in fields.items() if value is not None} - allowed
-    if stray:
-        raise ValueError(
-            f"{', '.join(sorted(stray))} don't apply to kind={kind!r}; it takes "
-            f"{', '.join(sorted(allowed))}"
-        )
-    title = collapse_whitespace(name or "")
-    if not title:
-        raise ValueError("name is required")
-    if plural == "foods":
-        sizes = {
-            key: fields[key]
-            for key in ("serving_size", "serving_unit", "serving_amount")
-            if fields.get(key) is not None
-        }
-        made = create_food(
-            client, title, fields.get("nutrition"), brand=fields.get("brand"), **sizes
-        )
-    elif plural == "meals":
-        if not fields.get("meal"):
-            raise ValueError("kind='meal' needs `meal`: the diary meal to save")
-        made = create_meal(client, title, day, fields["meal"])
-    else:
-        made = create_recipe(
-            client, title, fields.get("servings"), fields.get("ingredients")
-        )
-    return {"kind": KINDS[plural].singular, **made}
