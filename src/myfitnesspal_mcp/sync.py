@@ -10,6 +10,10 @@ from .store import Store
 
 logger = logging.getLogger(__name__)
 
+# Yesterday can still change: people log late, and the server's date can be
+# ahead of theirs.
+SETTLED_AFTER = timedelta(days=2)
+
 _poll_lock = threading.Lock()
 
 
@@ -77,8 +81,7 @@ def refresh_day(store: Store, client, day: date, *, today: date | None = None) -
     with tolerating_failures(f"note fetch for {day}"):
         store.set_note(key, notes.get_note(client, day))
 
-    # Later entries would be missed if a day still in progress counted as synced.
-    if day < today:
+    if today - day >= SETTLED_AFTER:
         store.mark_diary_synced(key)
 
 

@@ -300,18 +300,15 @@ def test_poll_names_a_bad_sync_days_setting(store, monkeypatch):
         sync.poll(store, FakeSyncClient(), force=True, today=TODAY)
 
 
-def test_a_day_read_while_in_progress_is_fetched_again_the_next_day(store):
-    tomorrow = TODAY + datetime.timedelta(days=1)
+def test_a_day_is_fetched_again_until_it_has_settled(store):
     client = FakeSyncClient()
-    sync.poll(store, client, days=2, today=TODAY)
-    client.fetched.clear()
-
-    sync.poll(store, client, days=2, today=tomorrow)
-    assert client.fetched == [tomorrow, TODAY]
-    client.fetched.clear()
-
-    sync.poll(store, client, days=2, force=True, today=tomorrow)
-    assert client.fetched == [tomorrow]
+    fetched = {}
+    for offset in range(4):
+        today = TODAY + datetime.timedelta(days=offset)
+        client.fetched.clear()
+        sync.poll(store, client, days=4, today=today)
+        fetched[offset] = TODAY in client.fetched
+    assert fetched == {0: True, 1: True, 2: True, 3: False}
 
 
 def test_a_future_day_is_not_marked_synced(store):

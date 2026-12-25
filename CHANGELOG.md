@@ -78,7 +78,10 @@ All notable changes to this project are documented here. The format follows
 
 - `fitness_get_trends` and `fitness_bulk_export` kept a day's unfinished totals
   when the day was read before everything was logged, for example in the
-  morning. A day now counts as cached only once it is over.
+  morning. Today and yesterday are now read again on each daily sync, and a
+  day counts as cached from then on. Trends still sync only the last
+  `MFP_SYNC_DAYS` days; to correct older days, run `fitness_bulk_export` once
+  with `sync_first` over their dates.
 - After an automatic session refresh, an unrelated error from the retried call,
   such as no matching diary entry, was reported as an expired session. It is
   now reported as itself.

@@ -176,6 +176,7 @@ class Store:
         [version] = self.conn.execute("PRAGMA user_version").fetchone()
         if version < SCHEMA_VERSION:
             self.conn.execute("UPDATE day_nutrition SET diary_synced = 0")
+            self.conn.execute("DELETE FROM meta WHERE key = 'last_synced_on'")
             self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @_serialized
