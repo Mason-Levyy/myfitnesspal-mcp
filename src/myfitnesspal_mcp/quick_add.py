@@ -10,6 +10,9 @@ MAX_CALORIES = 10000
 MAX_MACRO_GRAMS = 1000
 MACROS = ("carbohydrates", "fat", "protein")
 DEFAULT_MEAL_NAMES = ("Breakfast", "Lunch", "Dinner", "Snacks")
+# A diary showing either of these isn't translated, so its other labels are the
+# stored names. Translated diaries can show "Lunch" and "Snacks" too.
+ENGLISH_ONLY_MEAL_NAMES = {"breakfast", "dinner"}
 
 
 class QuickAddRefused(ValueError):
@@ -78,13 +81,10 @@ def api_meal_name(position: int, labels: list[str]) -> str:
     for default in DEFAULT_MEAL_NAMES:
         if label.casefold() == default.casefold():
             return default
-    if position >= len(DEFAULT_MEAL_NAMES):
+    shown = {other.casefold() for other in labels}
+    if position >= len(DEFAULT_MEAL_NAMES) or shown & ENGLISH_ONLY_MEAL_NAMES:
         return label
-    default = DEFAULT_MEAL_NAMES[position]
-    # A diary that shows the default elsewhere has a custom meal here.
-    if default.casefold() in {shown.casefold() for shown in labels}:
-        return label
-    return default
+    return DEFAULT_MEAL_NAMES[position]
 
 
 def _post(client, body: dict, macros_given: bool) -> None:

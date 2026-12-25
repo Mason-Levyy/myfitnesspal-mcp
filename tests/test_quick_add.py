@@ -123,10 +123,18 @@ def test_custom_meal_beyond_the_defaults_uses_its_label():
     [
         (["Breakfast", "Morning Snack", "Lunch", "Dinner"], 1),
         (["Pre-workout", "Breakfast", "Lunch", "Dinner"], 0),
+        (["Breakfast", "Lunch", "Dinner", "Dessert"], 3),
+        (["Breakfast", "Morning Snack", "Lunch", "Afternoon Snack", "Dinner"], 3),
     ],
 )
 def test_custom_meal_among_the_defaults_uses_its_label(labels, position):
     assert quick_add.api_meal_name(position, labels) == labels[position]
+
+
+def test_a_translated_diary_that_shows_lunch_still_sends_the_stored_names():
+    labels = ["Ontbijt", "Lunch", "Avondeten", "Snacks"]
+    sent = [quick_add.api_meal_name(position, labels) for position in range(4)]
+    assert sent == ["Breakfast", "Lunch", "Dinner", "Snacks"]
 
 
 def test_quick_add_sends_a_custom_meal_that_sits_before_lunch(qa_client):
