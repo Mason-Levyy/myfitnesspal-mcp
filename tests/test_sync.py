@@ -298,3 +298,21 @@ def test_poll_names_a_bad_sync_days_setting(store, monkeypatch):
     monkeypatch.setenv("MFP_SYNC_DAYS", "two weeks")
     with pytest.raises(ValueError, match="MFP_SYNC_DAYS must be a whole number"):
         sync.poll(store, FakeSyncClient(), force=True, today=TODAY)
+
+
+def test_a_day_is_fetched_again_until_it_has_settled(store):
+    client = FakeSyncClient()
+    fetched = {}
+    for offset in range(4):
+        today = TODAY + datetime.timedelta(days=offset)
+        client.fetched.clear()
+        sync.poll(store, client, days=4, today=today)
+        fetched[offset] = TODAY in client.fetched
+    assert fetched == {0: True, 1: True, 2: True, 3: False}
+
+
+def test_a_future_day_is_not_marked_synced(store):
+    tomorrow = TODAY + datetime.timedelta(days=1)
+    sync.refresh_day(store, FakeSyncClient(), tomorrow, today=TODAY)
+    key = tomorrow.isoformat()
+    assert store.days_with_synced_diary(key, key) == set()

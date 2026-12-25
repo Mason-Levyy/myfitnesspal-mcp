@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS food_draft (
 );
 """
 
+SCHEMA_VERSION = 1
 DRAFT_LIFETIME = timedelta(hours=24)
 
 NUTRITION_FIELDS = (
@@ -163,19 +164,20 @@ class Store:
                 "ALTER TABLE day_nutrition "
                 "ADD COLUMN diary_synced INTEGER NOT NULL DEFAULT 0"
             )
-            # Before this column existed, only a diary sync wrote these fields;
-            # weight-only rows came from weigh-ins and still need a fetch.
-            self.conn.execute(
-                "UPDATE day_nutrition SET diary_synced = 1 WHERE "
-                "calories IS NOT NULL OR protein IS NOT NULL OR carbs IS NOT NULL "
-                "OR fat IS NOT NULL OR water_ml IS NOT NULL "
-                "OR goal_calories IS NOT NULL"
-            )
-            self.conn.commit()
         for column in ("goal_protein", "goal_carbs", "goal_fat"):
             if column not in columns:
                 self.conn.execute(f"ALTER TABLE day_nutrition ADD COLUMN {column} REAL")
+        self._forget_days_synced_while_in_progress()
         self.conn.commit()
+
+    def _forget_days_synced_while_in_progress(self) -> None:
+        """Releases up to 0.6.0 marked a day synced as soon as it was read, and
+        nothing tells those partial days from finished ones."""
+        [version] = self.conn.execute("PRAGMA user_version").fetchone()
+        if version < SCHEMA_VERSION:
+            self.conn.execute("UPDATE day_nutrition SET diary_synced = 0")
+            self.conn.execute("DELETE FROM meta WHERE key = 'last_synced_on'")
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @_serialized
     def upsert_nutrition(self, day: str, **fields) -> None:

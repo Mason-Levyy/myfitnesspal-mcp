@@ -97,6 +97,13 @@ def parse_range(
     return start_day, end_day
 
 
+def _reconnect_error(exc: Exception) -> RuntimeError:
+    message = mfp_client.RECONNECT_HINT
+    if str(exc) != message:
+        message = f"{message} (retry after refresh failed: {exc})"
+    return RuntimeError(message)
+
+
 async def run_with_refresh(ctx: Context, op: Callable[[], Any]) -> Any:
     try:
         result = await asyncio.to_thread(op)
@@ -108,13 +115,16 @@ async def run_with_refresh(ctx: Context, op: Callable[[], Any]) -> Any:
         )
         try:
             await asyncio.to_thread(refresh.refresh_session)
+        except Exception as refresh_exc:
+            await ctx.info("Session refresh failed.")
+            raise _reconnect_error(refresh_exc) from refresh_exc
+        try:
             result = await asyncio.to_thread(op)
         except Exception as retry_exc:
+            if not mfp_client.is_auth_error(retry_exc):
+                raise
             await ctx.info("Session refresh failed.")
-            message = mfp_client.RECONNECT_HINT
-            if str(retry_exc) != mfp_client.RECONNECT_HINT:
-                message = f"{message} (retry after refresh failed: {retry_exc})"
-            raise RuntimeError(message) from retry_exc
+            raise _reconnect_error(retry_exc) from retry_exc
         await ctx.info("Session refreshed; the retried call succeeded.")
     await asyncio.to_thread(mfp_client.persist_cached_session)
     return result

@@ -135,10 +135,8 @@ def test_migrates_pre_diary_synced_database(tmp_path):
     legacy.close()
 
     store = Store(path)
-    assert store.days_with_synced_diary("2026-07-01", "2026-07-03") == {
-        "2026-07-01",
-        "2026-07-02",
-    }
+    assert store.days_with_synced_diary("2026-07-01", "2026-07-03") == set()
+    assert store.day_record("2026-07-01")["nutrition"]["calories"] == 2000.0
     assert store.day_record("2026-07-03")["nutrition"]["weight"] == 80.0
 
 
@@ -251,9 +249,27 @@ def test_migration_adds_goal_columns_and_keeps_data(tmp_path):
         "carbs": None,
         "fat": None,
     }
-    assert store.days_with_synced_diary("2026-07-01", "2026-07-01") == {"2026-07-01"}
     store.upsert_nutrition("2026-07-01", goal_protein=150.0)
     assert store.day_record("2026-07-01")["goals"]["protein"] == 150.0
+
+
+def test_days_synced_by_an_older_release_are_refetched_once(tmp_path):
+    path = tmp_path / "v060.db"
+    older = Store(path)
+    older.upsert_nutrition("2026-07-01", calories=200.0)
+    older.mark_diary_synced("2026-07-01")
+    older.mark_synced(datetime.date(2026, 7, 1))
+    older.conn.execute("PRAGMA user_version = 0")
+    older.conn.commit()
+
+    upgraded = Store(path)
+    assert upgraded.days_with_synced_diary("2026-07-01", "2026-07-01") == set()
+    assert upgraded.last_synced_on() is None
+    assert upgraded.day_record("2026-07-01")["nutrition"]["calories"] == 200.0
+
+    upgraded.mark_diary_synced("2026-07-01")
+    reopened = Store(path)
+    assert reopened.days_with_synced_diary("2026-07-01", "2026-07-01") == {"2026-07-01"}
 
 
 def test_day_record_reports_goals_and_remaining():

@@ -68,9 +68,23 @@ All notable changes to this project are documented here. The format follows
   permissions may reset and need setting back to Allow.
 - `fitness_log_weight` without `unit` reads the unit from your account. If it
   can't, it logs nothing and asks for `unit`.
+- Days cached by an earlier release are read from MyFitnessPal again, because
+  some hold unfinished totals (see Fixed). The first sync after upgrading
+  refetches the last `MFP_SYNC_DAYS` days (30 by default), so it takes as long
+  as on a new install, and `fitness_bulk_export` with `sync_first` refetches
+  its range once. Cached data stays readable until then.
 
 ### Fixed
 
+- `fitness_get_trends` and `fitness_bulk_export` kept a day's unfinished totals
+  when the day was read before everything was logged, for example in the
+  morning. Today and yesterday are now read again on each daily sync, and a
+  day counts as cached from then on. Trends still sync only the last
+  `MFP_SYNC_DAYS` days; to correct older days, run `fitness_bulk_export` once
+  with `sync_first` over their dates.
+- After an automatic session refresh, an unrelated error from the retried call,
+  such as no matching diary entry, was reported as an expired session. It is
+  now reported as itself.
 - `fitness_log_weight` saved kilograms as pounds, so 80 kg became 36.3 kg.
   Weights already logged on a kilogram account stay wrong and need to be
   logged again.
