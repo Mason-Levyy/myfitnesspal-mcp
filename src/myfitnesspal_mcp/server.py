@@ -1,11 +1,12 @@
 import asyncio
 import datetime
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from . import (
     __version__,
@@ -181,7 +182,7 @@ async def fitness_search_food(
     food_id + weight_id of its first serving. To log a weight or volume
     ("150 g"), do not use these ids: call fitness_draft_food and log with
     draft_id + option + amount.
-    external_id is the id fitness_create_custom takes for a recipe ingredient.
+    external_id is the id fitness_create_recipe takes for an ingredient.
     """
 
     def op(store, client):
@@ -383,7 +384,7 @@ async def fitness_quick_add(
     calories: float,
     meal: str,
     date: str | None = None,
-    carbohydrates: float | None = None,
+    carbs: float | None = None,
     fat: float | None = None,
     protein: float | None = None,
     ctx: Context = None,
@@ -396,7 +397,7 @@ async def fitness_quick_add(
     calories: kcal, more than 0 and at most 10000.
     meal: breakfast|lunch|dinner|snacks or any meal name on the account.
     date: YYYY-MM-DD (default today).
-    carbohydrates, fat, protein: optional grams, 0 to 1000. MyFitnessPal can
+    carbs, fat, protein: optional grams, 0 to 1000. MyFitnessPal can
     reserve Quick Add macros for Premium; if it refuses them nothing is
     logged, so retry with calories only. A Quick Add can't be given a name.
 
@@ -407,9 +408,7 @@ async def fitness_quick_add(
     check with fitness_get_day before calling again.
     """
     day = parse_day(date)
-    amounts = quick_add.validate(
-        calories, carbohydrates=carbohydrates, fat=fat, protein=protein
-    )
+    amounts = quick_add.validate(calories, carbs=carbs, fat=fat, protein=protein)
 
     def op(store, client):
         return quick_add.quick_add(client, day, meal, amounts)
@@ -434,8 +433,8 @@ async def fitness_list_custom(
     kind: all | food | meal | recipe (plural forms also work). query:
     optional case-insensitive name filter. Each item has kind, name, food_id
     and servings [{weight_id, serving}] (these ids also work with
-    fitness_log_food), plus nutrition; meals also list their ingredients,
-    recipes their recipe_id and per-serving nutrition. `warnings` is a list,
+    fitness_log_food), plus an id and nutrition; meals also list their
+    ingredients, recipes how many servings they make. `warnings` is a list,
     empty unless nutrition could not be read or several items share a name;
     names and ids still work then. To log one by name, use fitness_log_custom.
     """
@@ -494,60 +493,79 @@ async def fitness_log_custom(
     }
 
 
-@mcp.tool(title="Create a custom item", annotations=ADDS_TO_MFP)
-async def fitness_create_custom(
-    kind: str,
+@mcp.tool(title="Create a custom food", annotations=ADDS_TO_MFP)
+async def fitness_create_custom_food(
     name: str,
-    nutrition: dict | None = None,
+    nutrition: custom_writes.FoodNutrition,
     brand: str | None = None,
-    serving_size: float | None = None,
-    serving_unit: str | None = None,
+    serving_size: custom_writes.PositiveAmount = 1,
+    serving_unit: str = "serving",
     serving_amount: str | None = None,
-    servings: float | None = None,
-    ingredients: list[dict] | None = None,
-    meal: str | None = None,
-    date: str | None = None,
     ctx: Context = None,
 ) -> dict:
-    """Create a private custom food, saved meal or recipe in MyFitnessPal. Log
-    it afterwards with fitness_log_custom. Refuses a name that already exists
-    for that kind, and arguments that don't apply to `kind`. kind: food |
-    meal | recipe (plural forms also work).
+    """Create a private custom food in MyFitnessPal. Log it afterwards with
+    fitness_log_custom. Refuses a name your custom foods already use.
 
-    kind=food: nutrition {calories, protein, carbs, fat, and optionally fiber,
-    sugar, sodium, saturated_fat} in grams (sodium in mg) for one serving of
-    serving_size x serving_unit (default 1 x "serving", e.g. 1 x "bar").
-    brand is optional. serving_amount is optional: what one serving weighs or
-    holds (e.g. "40 g" or "250 ml"), saved as a second serving size so the
-    food can also be logged by weight or volume.
-    kind=meal: saves what is logged in `meal` (breakfast|lunch|dinner|snacks
-    or any meal name on the account) on `date` (YYYY-MM-DD, default today),
-    like the website's "Remember Meal". Log the foods first.
-    kind=recipe: servings is how many servings it makes; ingredients is
-    [{external_id, quantity, serving}], one per ingredient. external_id comes
-    from a fitness_search_food candidate; serving names one of that food's
-    serving sizes (e.g. "cup" or "100 gram"; required when it has several)
-    and quantity is how many of it go in (default 1). MyFitnessPal computes
-    the nutrition.
+    nutrition: for one serving of serving_size x serving_unit (e.g. 1 x
+    "bar"), in grams, except calories and sodium (mg). serving_amount: what
+    one serving weighs or holds (e.g. "40 g" or "250 ml"), saved as a second
+    serving size so the food can also be logged by weight or volume.
     """
-    day = parse_day(date)
 
     def op(store, client):
-        return custom_writes.create_custom(
+        return custom_writes.create_food(
             client,
-            kind,
             name,
-            day=day,
-            nutrition=nutrition,
+            nutrition,
             brand=brand,
             serving_size=serving_size,
             serving_unit=serving_unit,
             serving_amount=serving_amount,
-            servings=servings,
-            ingredients=ingredients,
-            meal=meal,
-            date=date,
         )
+
+    return {"ok": True, **await with_session(ctx, op)}
+
+
+@mcp.tool(title="Create a saved meal", annotations=ADDS_TO_MFP)
+async def fitness_create_saved_meal(
+    name: str, meal: str, date: str | None = None, ctx: Context = None
+) -> dict:
+    """Save what is logged in one meal of a diary day as a reusable saved meal,
+    like the website's "Remember Meal". Log the foods first; log the saved meal
+    later with fitness_log_custom. Refuses a name your saved meals already use.
+
+    name: what to call the saved meal. meal: the diary meal to copy,
+    breakfast|lunch|dinner|snacks or any meal name on the account.
+    date: YYYY-MM-DD (default: today).
+    """
+    day = parse_day(date)
+
+    def op(store, client):
+        return custom_writes.create_meal(client, name, day, meal)
+
+    return {"ok": True, **await with_session(ctx, op)}
+
+
+@mcp.tool(title="Create a recipe", annotations=ADDS_TO_MFP)
+async def fitness_create_recipe(
+    name: str,
+    servings: custom_writes.PositiveAmount,
+    ingredients: Annotated[list[custom_writes.RecipeIngredient], Field(min_length=1)],
+    ctx: Context = None,
+) -> dict:
+    """Create a private recipe in MyFitnessPal, which computes its nutrition.
+    Log it afterwards with fitness_log_custom. Refuses a name your recipes
+    already use.
+
+    servings: how many servings the recipe makes. ingredients: external_id
+    comes from a fitness_search_food candidate; serving names one of that
+    food's serving sizes (e.g. "cup" or "100 gram"; required when it has
+    several); quantity is how many of that serving go in, never grams (150 g
+    is quantity 1.5 of "100 gram").
+    """
+
+    def op(store, client):
+        return custom_writes.create_recipe(client, name, servings, ingredients)
 
     return {"ok": True, **await with_session(ctx, op)}
 

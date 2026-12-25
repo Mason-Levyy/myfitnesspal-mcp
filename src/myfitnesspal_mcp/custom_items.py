@@ -33,8 +33,6 @@ class Kind:
     tab: str
     read_details: Callable[[object], list[tuple[str, dict]]]
     empty_details: dict
-    create_fields: frozenset[str]
-    id_field: str
 
 
 class NoSuchItem(DiaryLookupError):
@@ -135,7 +133,7 @@ def _meal_details(client) -> list[tuple[str, dict]]:
             (
                 collapse_whitespace(meal.get("description") or ""),
                 {
-                    "meal_id": meal.get("meal_id"),
+                    "id": meal.get("meal_id"),
                     "ingredients": ingredients,
                     "nutrition": totals,
                 },
@@ -152,7 +150,7 @@ def _recipe_details(client) -> list[tuple[str, dict]]:
             (
                 collapse_whitespace(recipe.get("name") or ""),
                 {
-                    "recipe_id": recipe.get("id"),
+                    "id": recipe.get("id"),
                     "recipe_servings": servings,
                     "nutrition": nutrition_per(
                         recipe.get("nutritional_contents") or {}, servings
@@ -169,26 +167,18 @@ KINDS = {
         tab="my_foods",
         read_details=_food_details,
         empty_details={"id": None, "nutrition": None},
-        create_fields=frozenset(
-            {"nutrition", "brand", "serving_size", "serving_unit", "serving_amount"}
-        ),
-        id_field="id",
     ),
     "meals": Kind(
         singular="meal",
         tab="meals",
         read_details=_meal_details,
-        empty_details={"meal_id": None, "ingredients": None, "nutrition": None},
-        create_fields=frozenset({"meal", "date"}),
-        id_field="meal_id",
+        empty_details={"id": None, "ingredients": None, "nutrition": None},
     ),
     "recipes": Kind(
         singular="recipe",
         tab="recipes",
         read_details=_recipe_details,
-        empty_details={"recipe_id": None, "recipe_servings": None, "nutrition": None},
-        create_fields=frozenset({"servings", "ingredients"}),
-        id_field="recipe_id",
+        empty_details={"id": None, "recipe_servings": None, "nutrition": None},
     ),
 }
 

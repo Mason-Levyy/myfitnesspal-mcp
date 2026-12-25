@@ -8,7 +8,7 @@ from .mfp_web import api_headers, require_status, site_url
 
 MAX_CALORIES = 10000
 MAX_MACRO_GRAMS = 1000
-MACROS = ("carbohydrates", "fat", "protein")
+MACROS = ("carbs", "fat", "protein")
 DEFAULT_MEAL_NAMES = ("Breakfast", "Lunch", "Dinner", "Snacks")
 
 
@@ -29,14 +29,14 @@ def _check_amount(name: str, value, *, high: float, allow_zero: bool) -> float:
 
 
 def validate(
-    calories, *, carbohydrates=None, fat=None, protein=None
+    calories, *, carbs=None, fat=None, protein=None
 ) -> dict[str, float | None]:
     amounts = {
         "calories": _check_amount(
             "calories", calories, high=MAX_CALORIES, allow_zero=False
         )
     }
-    for name, value in zip(MACROS, (carbohydrates, fat, protein), strict=True):
+    for name, value in zip(MACROS, (carbs, fat, protein), strict=True):
         amounts[name] = (
             None
             if value is None
@@ -49,6 +49,10 @@ def _number(value: float) -> int | float:
     return int(value) if value.is_integer() else value
 
 
+def _grams(value: float | None) -> str:
+    return f"{_number(value or 0.0)}"
+
+
 def payload(day: date, meal_name: str, amounts: dict[str, float | None]) -> dict:
     return {
         "items": [
@@ -56,10 +60,9 @@ def payload(day: date, meal_name: str, amounts: dict[str, float | None]) -> dict
                 "meal_name": meal_name,
                 "date": day.isoformat(),
                 "nutritional_contents": {
-                    **{
-                        name: f"{_number(amounts[name] or 0.0)}"
-                        for name in ("fat", "carbohydrates", "protein")
-                    },
+                    "fat": _grams(amounts["fat"]),
+                    "carbohydrates": _grams(amounts["carbs"]),
+                    "protein": _grams(amounts["protein"]),
                     "energy": {
                         "value": _number(amounts["calories"]),
                         "unit": "calories",

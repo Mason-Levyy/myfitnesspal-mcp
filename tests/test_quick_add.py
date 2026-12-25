@@ -61,7 +61,7 @@ def posted_bodies(client):
 
 def test_posts_the_web_apps_quick_add_request(qa_client):
     result = quick_add.quick_add(
-        qa_client, DAY, "lunch", amounts(carbohydrates=30, fat=7.5, protein=12)
+        qa_client, DAY, "lunch", amounts(carbs=30, fat=7.5, protein=12)
     )
     [body] = posted_bodies(qa_client)
     assert body == {
@@ -104,7 +104,7 @@ def test_calories_only_sends_zero_macros(qa_client):
         "energy": {"value": 90.5, "unit": "calories"},
     }
     assert body["items"][0]["meal_name"] == "Breakfast"
-    assert result["carbohydrates"] is None
+    assert result["carbs"] is None
 
 
 def test_translated_meal_labels_resolve_to_stored_names(qa_client):
@@ -181,7 +181,7 @@ def test_other_http_errors_surface_the_status(qa_client):
         ({"calories": "200"}, "must be a number"),
         ({"calories": 100, "protein": -1}, "protein must be 0"),
         ({"calories": 100, "fat": 1001}, "at most 1000"),
-        ({"calories": 100, "carbohydrates": math.nan}, "finite"),
+        ({"calories": 100, "carbs": math.nan}, "finite"),
     ],
 )
 def test_validation(kwargs, message):
@@ -299,7 +299,7 @@ def test_tool_schema_and_annotations():
         "calories",
         "meal",
         "date",
-        "carbohydrates",
+        "carbs",
         "fat",
         "protein",
     }

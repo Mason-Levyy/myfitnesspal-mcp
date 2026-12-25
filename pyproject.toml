@@ -45,6 +45,7 @@ dependencies = [
     "curl-cffi>=0.15,<0.16",
     "lxml>=5,<7",
     "platformdirs>=4",
+    "pydantic>=2",
 ]
 
 [project.optional-dependencies]

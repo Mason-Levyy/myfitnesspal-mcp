@@ -50,7 +50,7 @@ def test_list_custom_reads_all_three_kinds_with_details(library, chili):
     assert bowl["nutrition"] == {"calories": 520, "protein": 18, "carbs": 70, "fat": 19}
 
     smoothie = by_name["Morning smoothie"]
-    assert smoothie["meal_id"] == 42
+    assert smoothie["id"] == 42
     assert [food["name"] for food in smoothie["ingredients"]] == [
         "Whey powder, 1 scoop",
         "Berries, 0.5 cup",
@@ -58,7 +58,7 @@ def test_list_custom_reads_all_three_kinds_with_details(library, chili):
     assert smoothie["nutrition"]["calories"] == 135
 
     chili = by_name["Turkey Chili"]
-    assert chili["recipe_id"] == "7001"
+    assert chili["id"] == "7001"
     assert chili["recipe_servings"] == 4.0
     assert chili["nutrition"] == {
         "calories": 400.0,
@@ -245,7 +245,7 @@ def test_recipe_list_retries_a_server_error(
         "GET", "v2/recipes", flaky_recipes(make_response, recipes_api, 503)
     )
     listing = custom_items.list_custom(library, kind="recipes")
-    assert listing["items"][0]["recipe_id"] == "7001"
+    assert listing["items"][0]["id"] == "7001"
     assert listing["warnings"] == []
 
 
@@ -256,7 +256,7 @@ def test_recipe_list_never_retries_a_client_error(
         "GET", "v2/recipes", flaky_recipes(make_response, recipes_api, 400)
     )
     listing = custom_items.list_custom(library, kind="recipes")
-    assert listing["items"][0]["recipe_id"] is None
+    assert listing["items"][0]["id"] is None
     assert "recipes details unavailable" in listing["warnings"][0]
     recipe_reads = [url for _, url, _ in library.session.calls if "v2/recipes" in url]
     assert len(recipe_reads) == 1
@@ -275,7 +275,7 @@ def test_saved_meal_list_retries_a_server_error(library, make_response, no_sleep
     )
     listing = custom_items.list_custom(library, kind="meals")
     assert listing["warnings"] == []
-    assert listing["items"][0]["meal_id"] == 42
+    assert listing["items"][0]["id"] == 42
 
 
 def test_recipe_list_follows_the_next_page_link(
