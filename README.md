@@ -353,6 +353,16 @@ how other MyFitnessPal users find it in GitHub search and MCP directories. Bug
 reports and endpoint captures are just as welcome in
 [issues](https://github.com/Mason-Levyy/myfitnesspal-mcp/issues).
 
+## Thank you
+
+Thank you to everyone who has contributed to this project. You are appreciated!
+
+[![Contributors to myfitnesspal-mcp](https://contrib.rocks/image?repo=Mason-Levyy/myfitnesspal-mcp)](https://github.com/Mason-Levyy/myfitnesspal-mcp/graphs/contributors)
+
+Thank you also to [@robertobasile84](https://github.com/robertobasile84),
+[@OmarAlsaed01](https://github.com/OmarAlsaed01), and everyone who has opened or
+helped with an issue.
+
 ## Credits
 
 The sign-in and the diary, exercise, weight, and food-detail parsing started as
