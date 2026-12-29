@@ -12,6 +12,7 @@ from . import (
     __version__,
     custom_delete,
     custom_items,
+    custom_recipes,
     custom_writes,
     day_completion,
     diary,
@@ -454,6 +455,45 @@ async def fitness_list_custom(
 
     def op(store, client):
         return custom_items.list_custom(client, kind, query)
+
+    return await with_session(ctx, op)
+
+
+@mcp.tool(title="Get a recipe", annotations=READS_MFP)
+async def fitness_get_recipe(
+    name: str | None = None,
+    recipe_id: str | int | None = None,
+    include_other_servings: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Read one of your recipes in full: its details and every ingredient with
+    its serving size and nutrition. List recipes with fitness_list_custom.
+
+    Pass either recipe_id (the `id` fitness_list_custom shows; faster, and
+    exact) or name (a unique part of it works). `recipes` has one entry, or
+    several when recipes share that exact name.
+
+    Ingredients come in no particular order, because MyFitnessPal shuffles
+    them. Each uses `quantity` of `serving` (6 of 0.25 "tsp").
+    nutrition_per_serving is for one of that serving, so multiply it by
+    quantity for the amount in the recipe; the recipe's own nutrition_total
+    adds that up. verified: whether MyFitnessPal marks the food as verified.
+    external_id also works in fitness_create_recipe. include_other_servings
+    adds other_servings, the food's other sizes, which can double the length:
+    one of them has nutrition_multiplier times nutrition_per_serving.
+
+    Nutrition is in grams, except calories; cholesterol, sodium and potassium
+    are mg, and *_percent_dv is a percentage of the daily value. A nutrient
+    left out is unknown, not zero. source_url (the page the recipe was
+    imported from), image_urls, prep_time_minutes, courses, categories,
+    cuisines, cooking_methods and dietary_needs appear only when set.
+    MyFitnessPal's API returns no cooking instructions.
+    """
+
+    def op(store, client):
+        return custom_recipes.get_recipe(
+            client, name, recipe_id, include_other_servings=include_other_servings
+        )
 
     return await with_session(ctx, op)
 
