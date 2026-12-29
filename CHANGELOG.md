@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_get_recipe` reads one of your recipes in full, by name or id: how
+  many servings it makes, its nutrition, and each ingredient's quantity,
+  serving and nutrition per serving. The source link, photos, prep time and
+  tags are included when set, and `include_other_servings` adds each food's
+  other serving sizes.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

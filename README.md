@@ -175,6 +175,7 @@ Then use the same `--from 'mfp-mcp[autorefresh]'` form in your client config
 | `fitness_modify_food` | Replace an entry (or change its quantity), choosing the replacement like `fitness_log_food` |
 | `fitness_complete_day` | Report whether a diary day is complete, mark it complete ("Complete This Entry"), or reopen it |
 | `fitness_list_custom` | Your custom foods, saved meals and recipes, with ids, servings and nutrition |
+| `fitness_get_recipe` | One of your recipes in full, with each ingredient's quantity, serving and nutrition |
 | `fitness_log_custom` | Log one of them by name (a saved meal logs as its ingredients) |
 | `fitness_create_custom_food` | Create a private custom food from its nutrition per serving |
 | `fitness_create_saved_meal` | Save what's logged in one meal of a day as a saved meal |
