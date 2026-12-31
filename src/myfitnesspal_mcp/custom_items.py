@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, time
 
 from lxml import html as lh
 
@@ -361,10 +361,18 @@ def log_custom(
     quantity: float | None = None,
     amount: str | float | None = None,
     serving: str | None = None,
+    eaten_at: time | None = None,
 ) -> dict:
     check_quantity_or_amount(quantity, amount)
     rows = [row for plural in kinds(kind) for row in tab_rows(client, plural)]
     item = pick(rows, name)
+    if eaten_at is not None and item["kind"] == "meal":
+        # /food/add answers success but leaves the ingredients without a time.
+        raise ValueError(
+            f"MyFitnessPal doesn't save a time for a saved meal like "
+            f"{item['name']!r}; nothing was logged. Log it again without time, "
+            "or log its foods one by one with fitness_log_food"
+        )
     chosen = chosen_serving(item, serving, amount)
     food = {
         "food_id": item["food_id"],
@@ -373,5 +381,7 @@ def log_custom(
         "serving": chosen["serving"],
     }
     resolved = food_logging.resolve_quantity(food, quantity, amount)
-    result = food_logging.log_exact(client, food, day, meal, quantity=resolved)
+    result = food_logging.log_exact(
+        client, food, day, meal, quantity=resolved, eaten_at=eaten_at
+    )
     return {**result, "kind": item["kind"]}

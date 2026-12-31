@@ -86,6 +86,19 @@ def parse_day(value: str | None) -> datetime.date:
         raise ValueError(f"dates must be YYYY-MM-DD, got {value!r}") from None
 
 
+def parse_time(value: str | None) -> datetime.time | None:
+    """MyFitnessPal answers success to an invalid time but saves none, so it
+    has to be checked here."""
+    if value is None:
+        return None
+    try:
+        return datetime.datetime.strptime(value, "%H:%M").time()
+    except ValueError:
+        raise ValueError(
+            f"time must be 24-hour HH:MM (e.g. 15:30), got {value!r}"
+        ) from None
+
+
 def parse_range(
     start: str | None, end: str | None, span_days: int = 30
 ) -> tuple[datetime.date, datetime.date]:
@@ -278,6 +291,7 @@ async def fitness_log_food(
     food_id: str | None = None,
     weight_id: str | None = None,
     amount: str | float | None = None,
+    time: str | None = None,
     ctx: Context = None,
 ) -> dict:
     """Log a food to the real MyFitnessPal diary.
@@ -322,9 +336,13 @@ async def fitness_log_food(
     ml: for a weight or volume use amount. A quantity that makes the entry
     more than 2.5 kg or 2.5 L (g, oz, ml, cup...) is refused, except with
     food_id + weight_id, which is not checked. date: YYYY-MM-DD (default
-    today).
+    today). time: when it was eaten, 24-hour HH:MM in the user's local time
+    (e.g. "15:30"); omitted, the entry has no time. Drafts don't keep a time,
+    so pass it with draft_id too. MyFitnessPal ignores it for a saved meal's
+    food_id.
     """
     explicit_day = parse_day(date) if date else None
+    eaten_at = parse_time(time)
     day = explicit_day or parse_day(None)
     chosen_meal = meal or food_logging.DEFAULT_MEAL
 
@@ -342,6 +360,7 @@ async def fitness_log_food(
                 amount=amount,
                 meal=meal,
                 day=explicit_day,
+                eaten_at=eaten_at,
                 pin=pin,
             )
         if food_id is not None and weight_id is not None:
@@ -364,6 +383,7 @@ async def fitness_log_food(
                 day,
                 chosen_meal,
                 quantity=1.0 if quantity is None else quantity,
+                eaten_at=eaten_at,
             )
             return {**logged, "source": "ids"}
         if query:
@@ -375,6 +395,7 @@ async def fitness_log_food(
                 meal=chosen_meal,
                 quantity=quantity,
                 amount=amount,
+                eaten_at=eaten_at,
             )
         raise ValueError("pass draft_id + option, food_id + weight_id, or query")
 
@@ -400,6 +421,7 @@ async def fitness_quick_add(
     carbs: float | None = None,
     fat: float | None = None,
     protein: float | None = None,
+    time: str | None = None,
     ctx: Context = None,
 ) -> dict:
     """Quick Add calories (and optionally macros) to a meal in the real
@@ -413,6 +435,8 @@ async def fitness_quick_add(
     carbs, fat, protein: optional grams, 0 to 1000. MyFitnessPal can
     reserve Quick Add macros for Premium; if it refuses them nothing is
     logged, so retry with calories only. A Quick Add can't be given a name.
+    time: when it was eaten, 24-hour HH:MM in the user's local time (e.g.
+    "15:30"); omitted, the entry has no time.
 
     Each call adds a new entry, so calling twice logs it twice. The result
     lists `added_entries` (meal, name) read back from the diary; to remove one,
@@ -421,10 +445,11 @@ async def fitness_quick_add(
     check with fitness_get_day before calling again.
     """
     day = parse_day(date)
+    eaten_at = parse_time(time)
     amounts = quick_add.validate(calories, carbs=carbs, fat=fat, protein=protein)
 
     def op(store, client):
-        return quick_add.quick_add(client, day, meal, amounts)
+        return quick_add.quick_add(client, day, meal, amounts, eaten_at=eaten_at)
 
     result = await add_with_session(ctx, op)
     refresh_warning = await refresh_after_write(ctx, day)
@@ -467,6 +492,7 @@ async def fitness_log_custom(
     kind: str = "all",
     date: str | None = None,
     amount: str | float | None = None,
+    time: str | None = None,
     ctx: Context = None,
 ) -> dict:
     """Log one of your custom foods, saved meals or recipes by name.
@@ -481,9 +507,12 @@ async def fitness_log_custom(
     (plural forms also work), to narrow the name match.
     meal: breakfast|lunch|dinner|snacks (default breakfast) or any meal name
     on the account. date: YYYY-MM-DD (default: today).
+    time: when it was eaten, 24-hour HH:MM in the user's local time (e.g.
+    "15:30"); omitted, the entry has no time. Not available for saved meals.
     `added_entries` lists the diary entries MyFitnessPal actually added.
     """
     day = parse_day(date)
+    eaten_at = parse_time(time)
 
     def op(store, client):
         return custom_items.log_custom(
@@ -495,6 +524,7 @@ async def fitness_log_custom(
             quantity=quantity,
             amount=amount,
             serving=serving,
+            eaten_at=eaten_at,
         )
 
     result = await add_with_session(ctx, op)
@@ -654,6 +684,7 @@ async def fitness_modify_food(
     option: int | None = None,
     serving: int | None = None,
     amount: str | float | None = None,
+    time: str | None = None,
     ctx: Context = None,
 ) -> dict:
     """Replace a MyFitnessPal diary entry: deletes the match, then adds a food.
@@ -675,9 +706,12 @@ async def fitness_modify_food(
     "150 g", converted to servings using the chosen serving (150 g of a
     "100 g" serving is quantity 1.5); pass it instead of quantity. With
     draft_id + option and no serving, a serving in the same kind of unit is
-    chosen for you. date: YYYY-MM-DD (default: today).
+    chosen for you. date: YYYY-MM-DD (default: today). time: when the
+    replacement was eaten, 24-hour HH:MM in the user's local time (e.g.
+    "15:30"); omitted, it has no time, even if the replaced entry had one.
     """
     day = parse_day(date)
+    eaten_at = parse_time(time)
 
     def op(store, client):
         return food_logging.modify_food(
@@ -692,6 +726,7 @@ async def fitness_modify_food(
             draft_id=draft_id,
             option=option,
             serving=serving,
+            eaten_at=eaten_at,
         )
 
     result = await add_with_session(ctx, op)

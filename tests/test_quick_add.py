@@ -93,6 +93,15 @@ def test_posts_the_web_apps_quick_add_request(qa_client):
     assert "warning" not in result
 
 
+def test_quick_add_saves_the_time_eaten(qa_client):
+    result = quick_add.quick_add(
+        qa_client, DAY, "lunch", amounts(), eaten_at=datetime.time(12, 5)
+    )
+    [body] = posted_bodies(qa_client)
+    assert body["items"][0]["consumed_at"] == "12:05:00"
+    assert result["time"] == "12:05"
+
+
 def test_calories_only_sends_zero_macros(qa_client):
     result = quick_add.quick_add(qa_client, DAY, "breakfast", amounts(calories=90.5))
     [body] = posted_bodies(qa_client)
@@ -339,6 +348,7 @@ def test_tool_schema_and_annotations():
         "carbs",
         "fat",
         "protein",
+        "time",
     }
 
 

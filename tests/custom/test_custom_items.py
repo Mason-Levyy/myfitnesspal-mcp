@@ -179,6 +179,31 @@ def test_log_custom_logs_a_food_from_a_later_page(library, my_foods_tab, paged):
     assert food_adds(library)[0][2]["data"]["food_entry[food_id]"] == "625"
 
 
+def test_log_custom_saves_the_time_eaten(library):
+    result = custom_items.log_custom(
+        library,
+        TODAY,
+        "dinner",
+        "Protein Waffle",
+        kind="foods",
+        eaten_at=datetime.time(18, 45),
+    )
+    assert result["time"] == "18:45"
+    assert food_adds(library)[0][2]["data"]["food_entry[consumed_at]"] == "18:45:00"
+
+
+def test_log_custom_refuses_a_time_for_a_saved_meal(library):
+    with pytest.raises(ValueError, match="nothing was logged"):
+        custom_items.log_custom(
+            library,
+            TODAY,
+            "breakfast",
+            "morning smoothie",
+            eaten_at=datetime.time(8, 0),
+        )
+    assert not food_adds(library)
+
+
 def test_tab_reading_stops_when_mfp_ignores_the_page_number(
     library, make_response, my_foods_tab
 ):

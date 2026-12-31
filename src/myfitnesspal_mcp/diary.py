@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import date, time
 
 from lxml import html as lh
 
@@ -148,20 +148,24 @@ def push_food(
     food_id: str,
     weight_id: str,
     quantity: float = 1.0,
+    eaten_at: time | None = None,
     page: tuple | None = None,
 ) -> None:
     doc, csrf = page or diary_page(client, day)
     meal_id, _ = resolve_meal(doc, meal)
+    data = {
+        "food_entry[food_id]": str(food_id),
+        "food_entry[date]": day.isoformat(),
+        "food_entry[quantity]": str(quantity),
+        "food_entry[weight_id]": str(weight_id),
+        "food_entry[meal_id]": meal_id,
+        "ajax": "true",
+    }
+    if eaten_at is not None:
+        data["food_entry[consumed_at]"] = eaten_at.isoformat()
     resp = client.session.post(
         site_url(client, "food/add"),
-        data={
-            "food_entry[food_id]": str(food_id),
-            "food_entry[date]": day.isoformat(),
-            "food_entry[quantity]": str(quantity),
-            "food_entry[weight_id]": str(weight_id),
-            "food_entry[meal_id]": meal_id,
-            "ajax": "true",
-        },
+        data=data,
         headers=form_headers(
             client, csrf, site_url(client, "food/search"), accept="application/json"
         ),

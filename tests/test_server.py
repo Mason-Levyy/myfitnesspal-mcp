@@ -515,6 +515,61 @@ def test_bad_dates_name_the_expected_format(value):
     assert not mfp_client.is_auth_error(raised.value)
 
 
+def _logged_times(client):
+    return [
+        kwargs["data"].get("food_entry[consumed_at]")
+        for method, url, kwargs in client.session.calls
+        if method == "POST" and "food/add" in url
+    ]
+
+
+def test_every_way_of_logging_a_food_can_save_the_time_eaten(connected, local_store):
+    local_store.set_pin("shake", "555", "77", "Whey Shake", "1 scoop")
+    draft = asyncio.run(server.fitness_draft_food(query="banana"))
+    for choice in (
+        {"draft_id": draft["draft_id"], "option": 1},
+        {"food_id": "111", "weight_id": "20"},
+        {"query": "shake"},
+    ):
+        result = asyncio.run(server.fitness_log_food(**choice, time="15:30"))
+        assert result["time"] == "15:30"
+    replaced = asyncio.run(
+        server.fitness_modify_food(query="coffee", new_query="shake", time="07:05")
+    )
+    assert replaced["time"] == "07:05"
+    replaced = asyncio.run(
+        server.fitness_modify_food(
+            query="coffee", draft_id=draft["draft_id"], option=1, time="00:00"
+        )
+    )
+    assert replaced["time"] == "00:00"
+    assert _logged_times(connected) == [
+        "15:30:00",
+        "15:30:00",
+        "15:30:00",
+        "07:05:00",
+        "00:00:00",
+    ]
+
+
+def test_logging_without_a_time_sends_none(connected):
+    result = asyncio.run(server.fitness_log_food(food_id="111", weight_id="20"))
+    assert "time" not in result
+    assert _logged_times(connected) == [None]
+
+
+@pytest.mark.parametrize("value", ["25:00", "3:15 PM", "15", "15:30:00", ""])
+def test_a_bad_time_is_refused_before_the_diary_is_touched(connected, value):
+    with pytest.raises(ValueError, match="24-hour HH:MM") as raised:
+        asyncio.run(
+            server.fitness_modify_food(query="coffee", new_query="banana", time=value)
+        )
+    assert not mfp_client.is_auth_error(raised.value)
+    with pytest.raises(ValueError, match="24-hour HH:MM"):
+        asyncio.run(server.fitness_log_food(food_id="111", weight_id="20", time=value))
+    assert connected.session.calls == []
+
+
 def test_amount_schema_accepts_numbers_so_the_server_can_explain_the_unit():
     tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
     for name in ("fitness_log_food", "fitness_modify_food"):
