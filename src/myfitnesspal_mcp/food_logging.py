@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import date
+from datetime import date, time
 
 from . import diary, food_search
 from .entry_matching import DiaryLookupError
@@ -203,6 +203,7 @@ def log_exact(
     meal: str,
     *,
     quantity: float,
+    eaten_at: time | None = None,
     page: tuple | None = None,
 ) -> dict:
     page = page or diary.diary_page(client, day)
@@ -213,6 +214,7 @@ def log_exact(
         food_id=food["food_id"],
         weight_id=food["weight_id"],
         quantity=quantity,
+        eaten_at=eaten_at,
         page=page,
     )
     try:
@@ -234,7 +236,7 @@ def log_exact(
             "fitness_draft_food and log again.",
             day,
         )
-    return {
+    result = {
         "logged": food["name"],
         "added_entries": added,
         "food_id": food["food_id"],
@@ -245,6 +247,9 @@ def log_exact(
         "meal": meal,
         "date": day.isoformat(),
     }
+    if eaten_at is not None:
+        result["time"] = eaten_at.strftime("%H:%M")
+    return result
 
 
 def _draft_choice(
@@ -288,6 +293,7 @@ def _log_choice(
     quantity: float | None,
     meal: str | None,
     day: date | None,
+    eaten_at: time | None = None,
     pin: bool = True,
     page: tuple | None = None,
 ) -> dict:
@@ -297,6 +303,7 @@ def _log_choice(
         day or date.fromisoformat(body["day"]),
         meal or body["meal"],
         quantity=body["quantity"] if quantity is None else quantity,
+        eaten_at=eaten_at,
         page=page,
     )
     if pin:
@@ -321,13 +328,22 @@ def log_from_draft(
     amount: str | float | None = None,
     meal: str | None = None,
     day: date | None = None,
+    eaten_at: time | None = None,
     pin: bool = True,
 ) -> dict:
     check_quantity_or_amount(quantity, amount)
     body, food = _draft_choice(store, draft_id, option, serving=serving, amount=amount)
     resolved = resolve_quantity(food, quantity, amount, body["quantity"])
     return _log_choice(
-        client, store, body, food, quantity=resolved, meal=meal, day=day, pin=pin
+        client,
+        store,
+        body,
+        food,
+        quantity=resolved,
+        meal=meal,
+        day=day,
+        eaten_at=eaten_at,
+        pin=pin,
     )
 
 
@@ -390,12 +406,15 @@ def log_by_query(
     meal: str,
     quantity: float | None = None,
     amount: str | float | None = None,
+    eaten_at: time | None = None,
 ) -> dict:
     check_quantity_or_amount(quantity, amount)
     food, search_results = _unambiguous_food(client, store, query, amount)
     if food:
         resolved = resolve_quantity(food, quantity, amount)
-        result = log_exact(client, food, day, meal, quantity=resolved)
+        result = log_exact(
+            client, food, day, meal, quantity=resolved, eaten_at=eaten_at
+        )
         return {**result, "source": food["source"]}
     draft = draft_food(
         client,
@@ -478,6 +497,7 @@ def modify_food(
     draft_id: str | None = None,
     option: int | None = None,
     serving: int | None = None,
+    eaten_at: time | None = None,
 ) -> dict:
     check_quantity_or_amount(quantity, amount)
     if draft_id is not None:
@@ -500,6 +520,7 @@ def modify_food(
                 quantity=resolved,
                 meal=meal,
                 day=day,
+                eaten_at=eaten_at,
                 page=page,
             ),
         )
@@ -524,7 +545,13 @@ def modify_food(
         meal,
         query=query,
         log_replacement=lambda page: log_exact(
-            client, food, day, meal, quantity=resolved, page=page
+            client,
+            food,
+            day,
+            meal,
+            quantity=resolved,
+            eaten_at=eaten_at,
+            page=page,
         ),
     )
     return {**result, "source": food["source"]}

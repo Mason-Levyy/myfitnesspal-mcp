@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `fitness_log_food`, `fitness_log_custom`, `fitness_quick_add` and
+  `fitness_modify_food` take an optional `time` (24-hour `HH:MM`), saved as the
+  time the food was eaten. An invalid time is an error and nothing is logged or
+  removed. MyFitnessPal doesn't save a time for saved meals, so
+  `fitness_log_custom` refuses one. Omitting `time` changes nothing.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

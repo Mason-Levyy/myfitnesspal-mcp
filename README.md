@@ -219,6 +219,10 @@ its serving can be converted to any `amount` you give; otherwise the entry is
 left alone and a draft comes back — call `fitness_modify_food` again with the
 same `query` plus `draft_id` and `option`.
 
+`fitness_log_food`, `fitness_log_custom`, `fitness_quick_add`, and
+`fitness_modify_food` take an optional `time` (24-hour `HH:MM`), saved as the
+time the food was eaten. MyFitnessPal doesn't save one for saved meals.
+
 `fitness_log_food`, `fitness_delete_food`, and `fitness_modify_food` all take
 a `meal` argument the same way: `breakfast`/`lunch`/`dinner`/`snacks`, or the
 literal name of any meal section currently on your diary — including a

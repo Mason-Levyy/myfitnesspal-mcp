@@ -1,5 +1,5 @@
 import math
-from datetime import date
+from datetime import date, time
 
 from . import diary
 from .entry_matching import normalize_meal
@@ -61,25 +61,29 @@ def _grams(value: float | None) -> str:
     return f"{_number(value or 0.0)}"
 
 
-def payload(day: date, meal_name: str, amounts: dict[str, float | None]) -> dict:
-    return {
-        "items": [
-            {
-                "meal_name": meal_name,
-                "date": day.isoformat(),
-                "nutritional_contents": {
-                    "fat": _grams(amounts["fat"]),
-                    "carbohydrates": _grams(amounts["carbs"]),
-                    "protein": _grams(amounts["protein"]),
-                    "energy": {
-                        "value": _number(amounts["calories"]),
-                        "unit": "calories",
-                    },
-                },
-                "type": "quick_add",
-            }
-        ]
+def payload(
+    day: date,
+    meal_name: str,
+    amounts: dict[str, float | None],
+    eaten_at: time | None = None,
+) -> dict:
+    item = {
+        "meal_name": meal_name,
+        "date": day.isoformat(),
+        "nutritional_contents": {
+            "fat": _grams(amounts["fat"]),
+            "carbohydrates": _grams(amounts["carbs"]),
+            "protein": _grams(amounts["protein"]),
+            "energy": {
+                "value": _number(amounts["calories"]),
+                "unit": "calories",
+            },
+        },
+        "type": "quick_add",
     }
+    if eaten_at is not None:
+        item["consumed_at"] = eaten_at.isoformat()
+    return {"items": [item]}
 
 
 def api_meal_name(position: int, labels: list[str]) -> str:
@@ -117,14 +121,21 @@ def _post(client, body: dict, macros_given: bool) -> None:
     require_status(resp, "/api/services/diary", (200, 201, 204))
 
 
-def quick_add(client, day: date, meal: str, amounts: dict[str, float | None]) -> dict:
+def quick_add(
+    client,
+    day: date,
+    meal: str,
+    amounts: dict[str, float | None],
+    *,
+    eaten_at: time | None = None,
+) -> dict:
     """Not idempotent: each call adds an entry. The diary is read back to
     report exactly what MyFitnessPal added."""
     before, _ = diary.diary_page(client, day)
     position_text, label = diary.resolve_meal(before, meal)
     meal_name = api_meal_name(int(position_text), diary.meal_headers(before))
     macros_given = any(amounts[name] is not None for name in MACROS)
-    _post(client, payload(day, meal_name, amounts), macros_given)
+    _post(client, payload(day, meal_name, amounts, eaten_at), macros_given)
 
     try:
         after, _ = diary.diary_page(client, day)
@@ -150,6 +161,8 @@ def quick_add(client, day: date, meal: str, amounts: dict[str, float | None]) ->
         **{name: amounts[name] for name in ("calories", *MACROS)},
         "added_entries": added,
     }
+    if eaten_at is not None:
+        result["time"] = eaten_at.strftime("%H:%M")
     misplaced = [
         entry["meal"] for entry in added if entry["meal"] != normalize_meal(label)
     ]
